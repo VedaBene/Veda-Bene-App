@@ -18,6 +18,11 @@ tela e os PDFs.
   histórico continuam visíveis; ordens sem data e ordens de amanhã em diante
   são ocultadas. A regra também protege acesso direto por ID e API por meio do
   RLS, conforme o [ADR 016](decisions/016-visibilidade-equipe-operacional-somente-ate-hoje.md).
+- Para `cliente`, toda O.S. precisa pertencer a um imóvel vinculado à conta e
+  ter ao menos um responsável de Pulizia na relação atual. Em **Aperti**, a
+  data agendada precisa ser o dia corrente de Roma. A política vale para a
+  listagem, o detalhe e a Data API. Contadores e PDFs usam essa mesma seleção.
+  Ver [visibilidade das O.S. para clientes](client-service-order-visibility.md).
 - Os filtros por funcionário são ocultados para Pulizia e Consegna. Seus filtros
   de período continuam disponíveis para consultar o histórico, mas não podem
   ampliar a janela autorizada além de hoje.

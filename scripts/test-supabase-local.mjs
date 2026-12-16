@@ -132,24 +132,31 @@ async function prepareDisposableProject() {
   const confidentialityMigrationFile = '20260819030134_restrict_sensitive_column_grants.sql'
   const confidentialityMigrationPath = join(migrationsDir, confidentialityMigrationFile)
   const confidentialityMigrationSql = await readFile(confidentialityMigrationPath, 'utf8')
-  const lockoutMigrationFile = '20260820035000_atomic_login_lockout.sql'
+  const lockoutMigrationFile = '20260820041055_atomic_login_lockout.sql'
   const lockoutMigrationPath = join(migrationsDir, lockoutMigrationFile)
   const lockoutMigrationSql = await readFile(lockoutMigrationPath, 'utf8')
-  const atomicOrderWriteMigrationFile = '20260820220000_atomic_service_order_write.sql'
+  const atomicOrderWriteMigrationFile = '20260821010446_atomic_service_order_write.sql'
   const atomicOrderWriteMigrationPath = join(migrationsDir, atomicOrderWriteMigrationFile)
   const atomicOrderWriteMigrationSql = await readFile(atomicOrderWriteMigrationPath, 'utf8')
-  const atomicPropertyWriteMigrationFile = '20260820230000_atomic_property_write.sql'
+  const atomicPropertyWriteMigrationFile = '20260821020922_atomic_property_write.sql'
   const atomicPropertyWriteMigrationPath = join(migrationsDir, atomicPropertyWriteMigrationFile)
   const atomicPropertyWriteMigrationSql = await readFile(atomicPropertyWriteMigrationPath, 'utf8')
+  const checkinIndexMigrationFile = '20260821100000_add_service_orders_checkin_idx.sql'
+  const checkinIndexMigrationPath = join(migrationsDir, checkinIndexMigrationFile)
+  const checkinIndexMigrationSql = await readFile(checkinIndexMigrationPath, 'utf8')
+  const clientVisibilityMigrationFile = '20261216161458_restrict_client_service_order_visibility.sql'
+  const clientVisibilityMigrationPath = join(migrationsDir, clientVisibilityMigrationFile)
+  const clientVisibilityMigrationSql = await readFile(clientVisibilityMigrationPath, 'utf8')
 
-  // Start from the preceding baseline so the exact Sprint 04, Sprint 05,
-  // Sprint 07, Sprint 08 and Sprint 09 migrations can each be exercised between before/after fingerprints.
+  // Hold back migrations that are tested against before/after data snapshots.
   for (const [migrationPath, migrationFile] of [
     [guardMigrationPath, guardMigrationFile],
     [confidentialityMigrationPath, confidentialityMigrationFile],
     [lockoutMigrationPath, lockoutMigrationFile],
     [atomicOrderWriteMigrationPath, atomicOrderWriteMigrationFile],
     [atomicPropertyWriteMigrationPath, atomicPropertyWriteMigrationFile],
+    [checkinIndexMigrationPath, checkinIndexMigrationFile],
+    [clientVisibilityMigrationPath, clientVisibilityMigrationFile],
   ]) {
     await rename(migrationPath, join(temporaryRoot, `${migrationFile}.pending`))
   }
@@ -159,6 +166,8 @@ async function prepareDisposableProject() {
     atomicOrderWriteMigrationSql,
     atomicPropertyWriteMigrationFile,
     atomicPropertyWriteMigrationSql,
+    checkinIndexMigrationSql,
+    clientVisibilityMigrationSql,
     confidentialityMigrationFile,
     confidentialityMigrationSql,
     guardMigrationFile,
@@ -437,6 +446,60 @@ $atomic_prop_invariants$;
   )
 }
 
+function runServiceOrderReadMigrationsSmoke(workdir, projectId, checkinIndexSql, clientVisibilitySql) {
+  localDatabaseUrlFromStatus(workdir)
+  const snapshotSql = String.raw`
+CREATE TEMP VIEW service_order_read_data AS
+SELECT 'service_orders' AS object_name, count(*) AS row_count,
+       count(DISTINCT id) AS distinct_keys,
+       md5(coalesce(string_agg(md5(to_jsonb(so)::text), '' ORDER BY id), '')) AS content_hash
+FROM public.service_orders AS so
+UNION ALL
+SELECT 'service_order_cleaning_staff', count(*), count(DISTINCT (service_order_id, profile_id)),
+       md5(coalesce(string_agg(md5(to_jsonb(assignment)::text), '' ORDER BY service_order_id, profile_id), ''))
+FROM public.service_order_cleaning_staff AS assignment;
+
+CREATE TEMP TABLE service_order_read_before AS TABLE service_order_read_data;
+`
+  const indexInvariantSql = String.raw`
+DO $checkin_index_invariant$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_catalog.pg_index
+    WHERE indexrelid = 'public.service_orders_checkin_at_idx'::regclass
+      AND indrelid = 'public.service_orders'::regclass
+      AND indisvalid AND indisready AND NOT indisunique
+      AND indnatts = 1
+      AND pg_catalog.pg_get_indexdef(indexrelid, 1, true) = 'checkin_at'
+      AND pg_catalog.pg_get_expr(indpred, indrelid) = '(checkin_at IS NOT NULL)'
+  ) THEN
+    RAISE EXCEPTION 'The service order check-in index does not match the expected definition';
+  END IF;
+END;
+$checkin_index_invariant$;
+`
+  const dataInvariantSql = String.raw`
+DO $service_order_read_invariants$
+BEGIN
+  IF EXISTS (
+    SELECT * FROM pg_temp.service_order_read_before
+    EXCEPT
+    SELECT * FROM pg_temp.service_order_read_data
+  ) THEN
+    RAISE EXCEPTION 'Service order read migrations changed orders or assignments';
+  END IF;
+END;
+$service_order_read_invariants$;
+`
+  executeSqlTextInContainer(
+    'Apply check-in index and client visibility migrations and compare data fingerprints after each',
+    `supabase_db_${projectId}`,
+    'postgres',
+    [snapshotSql, checkinIndexSql, indexInvariantSql, dataInvariantSql, clientVisibilitySql, dataInvariantSql].join('\n'),
+  )
+}
+
 async function removeDisposableProject(temporaryRoot) {
   const resolvedTemporaryRoot = resolve(temporaryRoot)
   if (
@@ -661,6 +724,8 @@ async function main() {
     atomicOrderWriteMigrationSql,
     atomicPropertyWriteMigrationFile,
     atomicPropertyWriteMigrationSql,
+    checkinIndexMigrationSql,
+    clientVisibilityMigrationSql,
     confidentialityMigrationFile,
     confidentialityMigrationSql,
     guardMigrationFile,
@@ -715,6 +780,7 @@ async function main() {
       atomicPropertyWriteMigrationFile,
       atomicPropertyWriteMigrationSql,
     )
+    runServiceOrderReadMigrationsSmoke(workdir, projectId, checkinIndexMigrationSql, clientVisibilityMigrationSql)
 
     executeCli('Run role × table × operation × column pgTAP matrix', [
       '--workdir', workdir,

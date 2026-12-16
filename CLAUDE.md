@@ -15,7 +15,7 @@
 | `secretaria` | Imóveis + OS, sem acesso aos módulos financeiros nem aos preços dos imóveis |
 | `limpeza` | Suas próprias OSs até hoje (hora de Roma) + dados básicos do imóvel (sem preços) |
 | `consegna` | Suas próprias OSs até hoje (hora de Roma), somente leitura |
-| `cliente` | Seus imóveis + OSs abertas/finalizadas (sem nomes de responsáveis) |
+| `cliente` | Seus imóveis e O.S. com Pulizia atribuída, sem nomes de responsáveis. Abertas somente no dia de Roma, em andamento e concluídas conforme os filtros |
 
 ## Decisões arquiteturais críticas
 

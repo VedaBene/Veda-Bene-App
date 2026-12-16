@@ -4,6 +4,12 @@ type SyntheticUser = { email: string; password: string }
 type E2EFixture = {
   boundaryEndProperty: string
   boundaryOutsideProperty: string
+  clientDeliveryOnlyNote: string
+  clientDeliveryOnlyOrderId: string
+  clientOldOpenNote: string
+  clientOldOpenOrderId: string
+  clientTodayOpenNote: string
+  clientTodayOpenOrderId: string
   createNote: string
   editNote: string
   foreignOrderId: string
@@ -86,6 +92,39 @@ test.describe.serial('Sprint 12A critical flows', () => {
 
       await context.close()
     }
+  })
+
+  test('keeps ineligible customer orders out of the list, detail, and PDFs', async ({ page }) => {
+    await login(page, fixture.users.cliente)
+    const body = page.locator('body')
+    await expect(body).toContainText(fixture.clientTodayOpenNote)
+    await expect(body).not.toContainText(fixture.clientOldOpenNote)
+
+    const openHeader = page.getByRole('heading', { name: 'Aperti', exact: true }).locator('..')
+    let popupPromise = page.waitForEvent('popup')
+    await openHeader.getByRole('button', { name: 'PDF', exact: true }).click()
+    let popup = await popupPromise
+    await expect(popup.locator('body')).toContainText(fixture.clientTodayOpenNote)
+    await expect(popup.locator('body')).not.toContainText(fixture.clientOldOpenNote)
+    await popup.close()
+
+    await page.goto(`/service-orders?checkinDate=${fixture.today}`)
+    await expect(body).toContainText(fixture.clientTodayOpenNote)
+    await expect(body).not.toContainText(fixture.clientOldOpenNote)
+    await expect(body).not.toContainText(fixture.clientDeliveryOnlyNote)
+
+    popupPromise = page.waitForEvent('popup')
+    await page.getByRole('button', { name: 'Report Check-in (PDF)' }).click()
+    popup = await popupPromise
+    await expect(popup.locator('body')).toContainText(fixture.clientTodayOpenNote)
+    await expect(popup.locator('body')).not.toContainText(fixture.clientOldOpenNote)
+    await expect(popup.locator('body')).not.toContainText(fixture.clientDeliveryOnlyNote)
+    await popup.close()
+
+    for (const id of [fixture.clientOldOpenOrderId, fixture.clientDeliveryOnlyOrderId, fixture.unassignedOrderId]) {
+      expect((await page.goto(`/service-orders/${id}`))?.status()).toBe(404)
+    }
+    expect((await page.goto(`/service-orders/${fixture.clientTodayOpenOrderId}`))?.status()).toBe(200)
   })
 
   test('creates and edits service orders through the browser', async ({ page }) => {

@@ -21,8 +21,9 @@ export default async function ServiceOrdersPage(props: PageProps<never>) {
     : { donePage: 1, q: undefined, propertyId: undefined, cleaningStaffId: undefined, consegnaStaffId: undefined, startDate: undefined, endDate: undefined, checkinDate: undefined }
 
   const { supabase, viewer } = await getCurrentViewer()
+  const visibility = getOperationalServiceOrderVisibility()
   const operationalVisibility = isOperationalStaffRole(viewer.role)
-    ? getOperationalServiceOrderVisibility()
+    ? visibility
     : null
   const effectiveStartDate = filters.startDate
   const effectiveEndDate = operationalVisibility && filters.endDate && filters.endDate > operationalVisibility.maxVisibleDate
@@ -43,7 +44,7 @@ export default async function ServiceOrdersPage(props: PageProps<never>) {
       startDate: effectiveStartDate,
       endDate: effectiveEndDate,
       checkinDate: filters.checkinDate,
-    }, operationalVisibility ?? undefined),
+    }, visibility),
     operationalVisibility
       ? Promise.resolve({ properties: [], staff: [] })
       : getServiceOrderFormOptions(supabase, viewer),
@@ -79,6 +80,7 @@ export default async function ServiceOrdersPage(props: PageProps<never>) {
         initialCheckinDate={filters.checkinDate ?? ''}
         staff={viewer.role === 'cliente' || operationalVisibility ? [] : staff}
         operationalVisibility={operationalVisibility}
+        romeDate={visibility.today}
         cleaningPhotosEnabled={isCleaningPhotosEnabled()}
       />
     </div>

@@ -36,6 +36,7 @@ import {
 import { isUrgentCleaningWindow } from './display'
 import { CleaningPhotoUploader } from './CleaningPhotoUploader'
 import { useCleaningPhotoWorkflow } from './useCleaningPhotoWorkflow'
+import { useServiceOrderDateRefresh } from './useServiceOrderDateRefresh'
 import { toRomeIsoString, toRomeLocalInputValue } from '@/lib/timezone'
 
 export function ServiceOrderForm({
@@ -46,6 +47,7 @@ export function ServiceOrderForm({
   userId,
   deleteAction,
   readOnly = false,
+  clientRomeDate = null,
   cleaningPhotosEnabled = false,
   photoGallery,
 }: {
@@ -56,9 +58,11 @@ export function ServiceOrderForm({
   userId?: string
   deleteAction?: () => Promise<{ success: false; error: string } | void>
   readOnly?: boolean
+  clientRomeDate?: string | null
   cleaningPhotosEnabled?: boolean
   photoGallery?: ReactNode
 }) {
+  useServiceOrderDateRefresh(clientRomeDate, true)
   const [isPending, startTransition] = useTransition()
   const [isDeleting, setIsDeleting] = useState(false)
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false)

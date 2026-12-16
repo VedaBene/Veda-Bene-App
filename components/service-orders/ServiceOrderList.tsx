@@ -9,7 +9,6 @@ import { Pagination } from '@/components/ui/Pagination'
 import type { Role } from '@/lib/types/database'
 import type { ServiceOrderListItem } from '@/lib/types/view-models'
 import type { OperationalServiceOrderVisibility } from '@/lib/service-order-visibility'
-import { getRomeDateOnly } from '@/lib/utils/date-rome'
 import { OrdersPdfButton, CheckinReportPdfButton } from './ServiceOrderActiveExport'
 import { ServiceOrderFilters } from './ServiceOrderFilters'
 import { ServiceOrderListTable } from './ServiceOrderListTable'
@@ -21,6 +20,7 @@ import { compareServiceOrderPriority } from './ordering'
 import type { StaffOption } from '@/lib/types/view-models'
 import { CleaningPhotoUploader } from './CleaningPhotoUploader'
 import { useCleaningPhotoWorkflow } from './useCleaningPhotoWorkflow'
+import { useServiceOrderDateRefresh } from './useServiceOrderDateRefresh'
 
 export function ServiceOrderList({
   active,
@@ -39,6 +39,7 @@ export function ServiceOrderList({
   initialCheckinDate = '',
   staff,
   operationalVisibility,
+  romeDate,
   cleaningPhotosEnabled = false,
 }: {
   active: ServiceOrderListItem[]
@@ -57,10 +58,14 @@ export function ServiceOrderList({
   initialCheckinDate?: string
   staff: StaffOption[]
   operationalVisibility: OperationalServiceOrderVisibility | null
+  romeDate: string
   cleaningPhotosEnabled?: boolean
 }) {
   const router = useRouter()
   const pathname = usePathname()
+  const isCliente = role === 'cliente'
+  const refreshDate = isCliente ? romeDate : (operationalVisibility?.today ?? null)
+  const isRefreshingDate = useServiceOrderDateRefresh(refreshDate, isCliente)
   const [isPending, startTransition] = useTransition()
   const [search, setSearch] = useState(initialQ)
   const [cleaningStaffId, setCleaningStaffId] = useState(initialCleaningStaffId)
@@ -142,26 +147,6 @@ export function ServiceOrderList({
     return () => clearTimeout(t)
   }, [search, cleaningStaffId, consegnaStaffId, startDate, endDate, checkinDate, initialQ, initialCleaningStaffId, initialConsegnaStaffId, initialStartDate, initialEndDate, initialCheckinDate, pushFilters])
 
-  useEffect(() => {
-    if (!operationalVisibility) return
-
-    const refreshOnRomeDateChange = () => {
-      if (getRomeDateOnly() !== operationalVisibility.today) {
-        startTransition(() => router.refresh())
-      }
-    }
-    const refreshWhenVisible = () => {
-      if (document.visibilityState === 'visible') refreshOnRomeDateChange()
-    }
-
-    window.addEventListener('focus', refreshOnRomeDateChange)
-    document.addEventListener('visibilitychange', refreshWhenVisible)
-    return () => {
-      window.removeEventListener('focus', refreshOnRomeDateChange)
-      document.removeEventListener('visibilitychange', refreshWhenVisible)
-    }
-  }, [operationalVisibility, router])
-
   const filterOrder = (o: ServiceOrderListItem) => {
     const matchName = !search || (o.property?.name ?? '').toLowerCase().includes(search.toLowerCase())
     const matchCleaning = !cleaningStaffId || o.cleaning_staff_ids?.includes(cleaningStaffId)
@@ -186,7 +171,7 @@ export function ServiceOrderList({
     endDate !== initialEndDate ||
     checkinDate !== initialCheckinDate
 
-  const isSyncing = isFiltersDirty || isPending
+  const isSyncing = isFiltersDirty || isPending || isRefreshingDate
   const selectedRangeLabel = startDate && endDate && startDate !== endDate
     ? `Dal ${formatDate(startDate)} al ${formatDate(endDate)}`
     : undefined
@@ -203,8 +188,6 @@ export function ServiceOrderList({
   if (startDate) doneSearchParams.startDate = startDate
   if (endDate) doneSearchParams.endDate = endDate
   if (checkinDate) doneSearchParams.checkinDate = checkinDate
-
-  const isCliente = role === 'cliente'
 
   async function handleStartCleaning() {
     if (!startModalOrder) return

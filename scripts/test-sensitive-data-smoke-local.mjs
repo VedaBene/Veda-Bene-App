@@ -26,6 +26,9 @@ const roleNames = ['admin', 'secretaria', 'limpeza', 'consegna', 'cliente']
 const e2eMarkers = {
   boundaryEndProperty: 'Sprint 12A Boundary End',
   boundaryOutsideProperty: 'Sprint 12A Boundary Outside',
+  clientDeliveryOnlyNote: 'Customer scope completed delivery only',
+  clientOldOpenNote: 'Customer scope old open order',
+  clientTodayOpenNote: 'Customer scope assigned open today',
   createNote: 'Sprint 12A synthetic order created through the browser',
   editNote: 'Sprint 12A synthetic order edited through the browser',
   foreignProperty: 'Sprint 12A Foreign Property',
@@ -228,6 +231,7 @@ async function createSyntheticFixtures({ apiUrl, secretKey }) {
   const cleaning = users.get('limpeza')
   const delivery = users.get('consegna')
   const today = romeDateOnly()
+  const yesterday = addDateOnlyDays(today, -1)
   const nextDay = addDateOnlyDays(today, 1)
   const startUtc = romeMidnightUtc(today)
   const nextDayUtc = romeMidnightUtc(nextDay)
@@ -246,6 +250,9 @@ async function createSyntheticFixtures({ apiUrl, secretKey }) {
   const foreignOrderId = '63000000-0000-4000-8000-000000000004'
   const unassignedOrderId = '63000000-0000-4000-8000-000000000005'
   const photoOrderId = '63000000-0000-4000-8000-000000000006'
+  const clientOldOpenOrderId = '63000000-0000-4000-8000-000000000007'
+  const clientDeliveryOnlyOrderId = '63000000-0000-4000-8000-000000000008'
+  const clientTodayOpenOrderId = '63000000-0000-4000-8000-000000000009'
   const photoPropertyId = '62000000-0000-4000-8000-000000000005'
 
   let result = await adminClient.from('owners').insert([
@@ -359,6 +366,34 @@ async function createSyntheticFixtures({ apiUrl, secretKey }) {
       started_at: null,
       completed_at: null,
     },
+    {
+      ...orderDefaults,
+      id: clientOldOpenOrderId,
+      property_id: propertyId,
+      cleaning_staff_id: null,
+      cleaning_date: yesterday,
+      cleaning_notes: e2eMarkers.clientOldOpenNote,
+      status: 'open',
+    },
+    {
+      ...orderDefaults,
+      id: clientDeliveryOnlyOrderId,
+      property_id: propertyId,
+      cleaning_staff_id: null,
+      cleaning_date: yesterday,
+      cleaning_notes: e2eMarkers.clientDeliveryOnlyNote,
+      started_at: new Date(startedAt.getTime() - 60 * 60 * 1000).toISOString(),
+      completed_at: new Date(completedAt.getTime() - 60 * 60 * 1000).toISOString(),
+    },
+    {
+      ...orderDefaults,
+      id: clientTodayOpenOrderId,
+      property_id: propertyId,
+      cleaning_staff_id: null,
+      cleaning_date: today,
+      cleaning_notes: e2eMarkers.clientTodayOpenNote,
+      status: 'open',
+    },
   ])
   requireSuccess(result.error, 'Create synthetic service orders')
 
@@ -366,6 +401,8 @@ async function createSyntheticFixtures({ apiUrl, secretKey }) {
     { service_order_id: orderId, profile_id: cleaning.id },
     { service_order_id: boundaryEndOrderId, profile_id: cleaning.id },
     { service_order_id: boundaryOutsideOrderId, profile_id: cleaning.id },
+    { service_order_id: clientOldOpenOrderId, profile_id: cleaning.id },
+    { service_order_id: clientTodayOpenOrderId, profile_id: cleaning.id },
   ])
   requireSuccess(result.error, 'Assign synthetic cleaning staff')
 
@@ -386,6 +423,9 @@ async function createSyntheticFixtures({ apiUrl, secretKey }) {
     boundaryEndPropertyId,
     boundaryOutsideOrderId,
     boundaryOutsidePropertyId,
+    clientDeliveryOnlyOrderId,
+    clientOldOpenOrderId,
+    clientTodayOpenOrderId,
     foreignOrderId,
     orderId,
     propertyId,
@@ -458,6 +498,19 @@ async function verifyDirectDataApiColumnBarrier(localStatus, fixture) {
 
     result = await client.from('service_orders').select('*').eq('id', fixture.orderId)
     requirePermissionDenied(result.error, `${role} wildcard service-order read`)
+
+    if (role === 'cliente') {
+      result = await client.from('service_orders').select('id').in('id', [
+        fixture.clientDeliveryOnlyOrderId,
+        fixture.clientOldOpenOrderId,
+        fixture.clientTodayOpenOrderId,
+        fixture.unassignedOrderId,
+      ])
+      requireSuccess(result.error, 'Customer direct Data API order visibility')
+      if (result.data.length !== 1 || result.data[0].id !== fixture.clientTodayOpenOrderId) {
+        throw new Error('The customer Data API must return only the assigned order for Rome today.')
+      }
+    }
 
     if (role === 'admin') {
       result = await client
@@ -757,6 +810,12 @@ async function runCriticalE2E(fixture, localStatus) {
   const fixturePayload = {
     boundaryEndProperty: e2eMarkers.boundaryEndProperty,
     boundaryOutsideProperty: e2eMarkers.boundaryOutsideProperty,
+    clientDeliveryOnlyNote: e2eMarkers.clientDeliveryOnlyNote,
+    clientDeliveryOnlyOrderId: fixture.clientDeliveryOnlyOrderId,
+    clientOldOpenNote: e2eMarkers.clientOldOpenNote,
+    clientOldOpenOrderId: fixture.clientOldOpenOrderId,
+    clientTodayOpenNote: e2eMarkers.clientTodayOpenNote,
+    clientTodayOpenOrderId: fixture.clientTodayOpenOrderId,
     createNote: e2eMarkers.createNote,
     editNote: e2eMarkers.editNote,
     foreignOrderId: fixture.foreignOrderId,

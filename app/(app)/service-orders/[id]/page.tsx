@@ -11,6 +11,7 @@ import { idParamSchema } from '@/lib/server/validation/contracts'
 import { isCleaningPhotosEnabled } from '@/lib/server/features'
 import { getCleaningPhotoGallery } from '@/lib/server/data-access/service-order-photos'
 import { CleaningPhotoGallery } from '@/components/service-orders/CleaningPhotoGallery'
+import { getRomeDateOnly } from '@/lib/utils/date-rome'
 
 export default async function ServiceOrderDetailPage({
   params,
@@ -22,6 +23,7 @@ export default async function ServiceOrderDetailPage({
 
   const { id } = parsedParams.data
   const { supabase, viewer } = await getCurrentViewer()
+  const clientRomeDate = viewer.role === 'cliente' ? getRomeDateOnly() : null
   const [order, { properties, staff }] = await Promise.all([
     getServiceOrderDetail(supabase, viewer, id),
     getServiceOrderFormOptions(supabase, viewer),
@@ -46,6 +48,7 @@ export default async function ServiceOrderDetailPage({
         userId={viewer.userId}
         deleteAction={['admin', 'secretaria'].includes(viewer.role) ? deleteServiceOrder.bind(null, id) : undefined}
         readOnly={!canEdit}
+        clientRomeDate={order.status === 'open' ? clientRomeDate : null}
         cleaningPhotosEnabled={cleaningPhotosEnabled}
         photoGallery={cleaningPhotosEnabled && order.status === 'done' ? (
           <CleaningPhotoGallery cycles={photoCycles} />
