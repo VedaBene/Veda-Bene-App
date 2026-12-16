@@ -39,6 +39,13 @@ Qualquer rotina, helper, utilitário ou componente do frontend que manipule, com
 - **Nunca faça `git commit` ou `git push` automaticamente.**
 - Realize as modificações, implementações e testes necessários no código localmente.
 - Execute comandos de `git commit` ou `git push` **apenas quando o usuário solicitar expressamente**.
+
+## Publicação da aplicação em produção
+
+Para publicar a aplicação em produção, basta atualizar a branch `master` no
+GitHub por meio de um push autorizado ou da integração de um pull request.
+O Coolify monitora essa branch e inicia o deploy automaticamente.
+
 <!-- END:git-rules -->
 
 <!-- BEGIN:production-data-safety-rules -->

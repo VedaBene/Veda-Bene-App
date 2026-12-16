@@ -83,6 +83,11 @@ npm start        # serve o build
 npm run lint     # ESLint
 ```
 
+## Publicação em produção
+
+O Coolify inicia o deploy automático da aplicação quando a branch `master` é
+atualizada no GitHub. O fluxo está registrado nas [instruções de publicação do repositório](AGENTS.md#publicação-da-aplicação-em-produção).
+
 ## Arquitetura — pontos críticos
 
 - **Integridade dos dados durante desenvolvimento/manutenção**: scripts, migrações e operações de manutenção em produção devem preservar integralmente os registros existentes. Migrações devem ser incrementais, aditivas, compatíveis e acompanhadas de análise de impacto e rollback não destrutivo. A regra não altera o CRUD autorizado nem ações previstas pelas regras de negócio. Operações técnicas como `DROP TABLE`, `DROP SCHEMA`, `TRUNCATE`, exclusão de dados por migration ou reset/recriação do banco são proibidas, salvo exceção extrema previamente aprovada e protegida por backup e restauração ensaiada. Consulte a [política de segurança dos dados de produção](docs/production-data-safety.md).
