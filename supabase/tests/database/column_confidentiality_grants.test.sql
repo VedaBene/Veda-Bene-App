@@ -95,7 +95,7 @@ SELECT results_eq(
     'double_beds', 'single_beds', 'sofa_beds', 'bathrooms', 'bidets', 'cribs',
     'completed_at', 'created_at', 'started_at', 'completion_notes',
     'worked_minutes', 'bedrooms', 'armchair_beds', 'order_number', 'is_urgent',
-    'cleaning_notes', 'pricing_mode', 'cleaning_cycle'
+    'cleaning_notes', 'pricing_mode', 'cleaning_cycle', 'delivery_workflow', 'consegna_done'
   ]::text[] COLLATE "C")$$,
   '[SPRINT 05][catalog][service_orders] exact safe SELECT columns'
 );

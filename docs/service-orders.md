@@ -74,17 +74,35 @@ apenas por possuir uma janela de limpeza menor.
 
 - `admin`, `secretaria` e o funcionário de `limpeza` associado à OS usam os
   mesmos pop-ups de início e finalização na listagem e no detalhe da ordem.
-- Iniciar registra `started_at` e move a OS para `in_progress`; finalizar
-  registra `completed_at` e as notas de conclusão. `worked_minutes` é calculado
-  automaticamente pelo banco a partir desses dois horários.
+- Iniciar registra `started_at` e move a OS para `in_progress`. Finalizar a
+  limpeza registra `completed_at` e as notas de conclusão. `worked_minutes` é
+  calculado pelo banco a partir desses dois horários. Se faltar a entrega, a
+  ordem continua em **In corso** e o cronômetro para.
 - Uma OS `in_progress` sem `started_at`, criada pelo fluxo legado de mudança
   direta de status, oferece novamente a ação de início para recuperar o
   rastreamento antes de permitir a conclusão.
 - As transições são condicionais no servidor para que operações simultâneas não
   sobrescrevam os horários já registrados.
-- Administrador e secretária podem reabrir uma OS. A reabertura limpa
+- Administrador e secretária podem reabrir a limpeza de uma OS. A reabertura limpa
   `started_at`, `completed_at` e as notas de conclusão, incrementa
-  `cleaning_cycle` e preserva as fotos dos ciclos anteriores.
+  `cleaning_cycle` e preserva a confirmação da entrega e as fotos dos ciclos anteriores.
+
+## Consegna
+
+- Administrador e secretária podem cadastrar **Solo Consegna** com data
+  programada e um responsável pela entrega. Na conclusão, essa ordem entra
+  no **A Receber** pelo valor fixo de € 10,00.
+- Em ordens mistas, as duas atividades são confirmadas separadamente, inclusive
+  se forem atribuídas à mesma pessoa. **Completa consegna** pertence ao
+  responsável pela entrega. Quando só faltar essa atividade, a tela destaca
+  **Consegna da completare**.
+- O encerramento geral registra `closed_at`. O horário exato da entrega fica
+  disponível na aplicação para administrador, secretária e responsáveis
+  vinculados à ordem. O CSV administrativo do **A Receber** inclui os nomes da
+  limpeza e da entrega após **Immobile**.
+- O fluxo passa a valer para ordens ativas e novas quando a configuração for
+  habilitada. As ordens encerradas antes da ativação conservam seus dados e a
+  regra de reabertura anterior. [Plano de implementação e homologação](service-order-consegna-implementation-plan.md)
 
 ## Fotos antes e depois da limpeza
 

@@ -6,6 +6,7 @@ type TrackingOrder = {
   completed_at?: string | null
   cleaning_staff_id?: string | null
   cleaning_staff_ids?: string[] | null
+  delivery_workflow?: string | null
 }
 
 export type CleaningTrackingAction = 'start' | 'finish' | null
@@ -22,9 +23,9 @@ export function canOperateCleaningTracking(
 }
 
 export function getCleaningTrackingAction(
-  order: Pick<TrackingOrder, 'status' | 'started_at' | 'completed_at'>,
+  order: Pick<TrackingOrder, 'status' | 'started_at' | 'completed_at' | 'delivery_workflow'>,
 ): CleaningTrackingAction {
-  if (order.completed_at || order.status === 'done') return null
+  if (order.delivery_workflow === 'solo_consegna' || order.completed_at || order.status === 'done') return null
   if (!order.started_at && (order.status === 'open' || order.status === 'in_progress')) return 'start'
   if (order.status === 'in_progress' && order.started_at) return 'finish'
   return null
@@ -32,7 +33,7 @@ export function getCleaningTrackingAction(
 
 export function validateCleaningTrackingTransition(
   action: Exclude<CleaningTrackingAction, null>,
-  order: Pick<TrackingOrder, 'status' | 'started_at' | 'completed_at'>,
+  order: Pick<TrackingOrder, 'status' | 'started_at' | 'completed_at' | 'delivery_workflow'>,
 ): string | null {
   const availableAction = getCleaningTrackingAction(order)
   if (availableAction === action) return null

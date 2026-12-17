@@ -10,6 +10,7 @@ import { LiveTimer, formatWorkedTime } from './LiveTimer'
 export function TimeTrackingPanel({
   status,
   startedAt,
+  completedAt,
   workedMinutes,
   completionNotes,
   onOpenStart,
@@ -17,6 +18,7 @@ export function TimeTrackingPanel({
 }: {
   status: OSStatus
   startedAt: string | null | undefined
+  completedAt: string | null | undefined
   workedMinutes: number | null | undefined
   completionNotes: string | null | undefined
   onOpenStart: () => void
@@ -25,7 +27,7 @@ export function TimeTrackingPanel({
   const availableAction = getCleaningTrackingAction({
     status,
     started_at: startedAt,
-    completed_at: null,
+    completed_at: completedAt,
   })
 
   return (
@@ -58,7 +60,7 @@ export function TimeTrackingPanel({
         </div>
       )}
 
-      {status === 'done' && workedMinutes != null && (
+      {(status === 'done' || completedAt) && workedMinutes != null && (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <CheckCircle size={15} className="text-success shrink-0" />
           Tempo totale:{' '}

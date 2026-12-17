@@ -75,7 +75,12 @@ export type ServiceOrderPropertyOption = Pick<
   base_price?: number | null
 }
 
-export type ServiceOrderListItem = Omit<
+type ServiceOrderConsegnaFields = {
+  delivery_workflow?: string | null
+  consegna_done?: boolean
+}
+
+export type ServiceOrderListItem = ServiceOrderConsegnaFields & Omit<
   Pick<
     ServiceOrder,
     | 'id'
@@ -110,7 +115,7 @@ export type ServiceOrderListItem = Omit<
   consegna_staff: StaffOption | null
 }
 
-export type ServiceOrderFormData = Omit<
+export type ServiceOrderFormData = ServiceOrderConsegnaFields & Omit<
   Pick<
     ServiceOrder,
     | 'id'
@@ -144,4 +149,6 @@ export type ServiceOrderFormData = Omit<
   cleaning_notes?: string | null
   extra_services_description?: string | null
   extra_services_price?: number | null
+  consegna_completed_at?: string
+  cleaning_cycle?: number
 }

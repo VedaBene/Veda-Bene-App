@@ -9,7 +9,9 @@ import { saveServiceOrder } from '@/lib/server/service-orders/save-service-order
 import { captureQueryError, withLogging } from '@/lib/server/logger'
 import { handleDatabaseError } from '@/lib/server/errors'
 import { validateCleaningTrackingTransition } from '@/lib/service-order-tracking'
-import { isCleaningPhotosEnabled } from '@/lib/server/features'
+import { isCleaningPhotosEnabled, isConsegnaWorkflowEnabled } from '@/lib/server/features'
+import { transitionAuthorizedServiceOrderActivity } from '@/lib/server/data-access/sensitive-data'
+import { getRomeDateOnly } from '@/lib/utils/date-rome'
 import { validateReadyPhotosForTransition } from '@/lib/server/service-order-photos'
 import {
   deletePhotoObjects,
@@ -55,9 +57,13 @@ const serviceOrderSchema = z
     extra_services_description: optionalNotesSchema.optional(),
     extra_services_price: optNum,
     pricing_mode: pricingModeSchema.default('standard'),
+    solo_consegna: z.enum(['true', 'false']).transform(value => value === 'true').optional(),
   })
   .superRefine((data, ctx) => {
     addServiceOrderTemporalIssues(data.checkout_at, data.checkin_at, ctx)
+    if (data.solo_consegna && (!data.cleaning_date || !data.consegna_staff_id)) {
+      ctx.addIssue({ code: 'custom', message: 'Solo Consegna richiede una data e un addetto alla consegna.' })
+    }
   })
 
 const extraServicesActionSchema = z.object({
@@ -116,7 +122,7 @@ async function reopenServiceOrderImpl(id: string) {
 
   const { data: order, error: loadError } = await supabase
     .from('service_orders')
-    .select('status, cleaning_cycle')
+    .select('status, cleaning_cycle, delivery_workflow')
     .eq('id', parsedId.data)
     .maybeSingle()
 
@@ -124,7 +130,8 @@ async function reopenServiceOrderImpl(id: string) {
   if (!order) return { success: false as const, error: 'O.L. non trovato o non autorizzato.' }
   if (order.status !== 'done') return { success: false as const, error: 'Solo una pulizia completata può essere riaperta.' }
 
-  const { data: reopenedOrder, error } = await supabase
+  const useWorkflow = !!order.delivery_workflow || await isConsegnaWorkflowEnabled(supabase)
+  const legacyReopen = () => supabase
     .from('service_orders')
     .update({
       status: 'open',
@@ -139,8 +146,14 @@ async function reopenServiceOrderImpl(id: string) {
     .select('id')
     .maybeSingle()
 
-  if (error) return { success: false as const, error: handleDatabaseError('service-orders', 'reopen:update', error) }
-  if (!reopenedOrder) return { success: false as const, error: 'La O.L. è già stata riaperta da un altro operatore.' }
+  if (useWorkflow) {
+    const { error } = await transitionAuthorizedServiceOrderActivity(parsedId.data, 'reopen', order.cleaning_cycle)
+    if (error) return { success: false as const, error: handleDatabaseError('service-orders', 'reopen:activity', error) }
+  } else {
+    const { data: reopenedOrder, error } = await legacyReopen()
+    if (error) return { success: false as const, error: handleDatabaseError('service-orders', 'reopen:update', error) }
+    if (!reopenedOrder) return { success: false as const, error: 'La O.L. è già stata riaperta da un altro operatore.' }
+  }
 
   await recalculateOrderPricing(parsedId.data)
 
@@ -160,7 +173,7 @@ async function startCleaningImpl(id: string, photoIds: string[] = []) {
 
   const { data: order, error: loadError } = await supabase
     .from('service_orders')
-    .select('status, started_at, completed_at, cleaning_cycle')
+    .select('status, started_at, completed_at, cleaning_cycle, delivery_workflow')
     .eq('id', parsedId.data)
     .maybeSingle()
 
@@ -221,7 +234,7 @@ async function finishCleaningImpl(id: string, notes: string, photoIds: string[] 
 
   const { data: order, error: loadError } = await supabase
     .from('service_orders')
-    .select('status, started_at, completed_at, cleaning_cycle')
+    .select('status, started_at, completed_at, cleaning_cycle, delivery_workflow')
     .eq('id', parsedId.data)
     .maybeSingle()
 
@@ -249,7 +262,8 @@ async function finishCleaningImpl(id: string, notes: string, photoIds: string[] 
     return { success: false as const, error: error instanceof Error ? error.message : 'Foto non valide.' }
   }
 
-  const { data: updatedOrder, error } = await supabase
+  const useWorkflow = !!order.delivery_workflow || await isConsegnaWorkflowEnabled(supabase)
+  const legacyFinish = () => supabase
     .from('service_orders')
     .update({
       status: 'done',
@@ -264,8 +278,16 @@ async function finishCleaningImpl(id: string, notes: string, photoIds: string[] 
     .select('id')
     .maybeSingle()
 
-  if (error) return { success: false as const, error: handleDatabaseError('service-orders', 'finish:update', error) }
-  if (!updatedOrder) return { success: false as const, error: 'La pulizia è già stata completata da un altro operatore.' }
+  if (useWorkflow) {
+    const { error } = await transitionAuthorizedServiceOrderActivity(
+      parsedId.data, 'finish_cleaning', order.cleaning_cycle, parsedNotes.data.trim(),
+    )
+    if (error) return { success: false as const, error: handleDatabaseError('service-orders', 'finish:activity', error) }
+  } else {
+    const { data: updatedOrder, error } = await legacyFinish()
+    if (error) return { success: false as const, error: handleDatabaseError('service-orders', 'finish:update', error) }
+    if (!updatedOrder) return { success: false as const, error: 'La pulizia è già stata completata da un altro operatore.' }
+  }
 
   await recalculateOrderPricing(parsedId.data)
 
@@ -321,6 +343,31 @@ async function updateExtraServicesImpl(
   return { success: true as const }
 }
 
+async function completeConsegnaImpl(id: string) {
+  const result = uuidSchema.safeParse(id)
+  if (!result.success) return { success: false as const, error: validationMessage(result.error) }
+
+  const { supabase, userId } = await getAuthorizedClient(['limpeza', 'consegna'])
+  const { data: order, error: loadError } = await supabase
+    .from('service_orders')
+    .select('cleaning_cycle')
+    .eq('id', result.data)
+    .eq('consegna_staff_id', userId)
+    .lte('cleaning_date', getRomeDateOnly())
+    .maybeSingle()
+  if (loadError) return { success: false as const, error: handleDatabaseError('service-orders', 'consegna:load', loadError) }
+  if (!order) return { success: false as const, error: 'Consegna non assegnata o non disponibile.' }
+
+  const { error } = await transitionAuthorizedServiceOrderActivity(result.data, 'consegna', order.cleaning_cycle)
+  if (error) return { success: false as const, error: handleDatabaseError('service-orders', 'consegna:activity', error) }
+
+  revalidatePath('/service-orders')
+  revalidatePath(`/service-orders/${result.data}`)
+  revalidatePath('/statements/receivable')
+  revalidatePath('/dashboard')
+  return { success: true as const }
+}
+
 async function deleteServiceOrderImpl(id: string) {
   const parsedId = uuidSchema.safeParse(id)
   if (!parsedId.success) return { success: false as const, error: validationMessage(parsedId.error) }
@@ -367,6 +414,10 @@ export async function finishCleaning(id: string, notes: string, photoIds: string
   return withLogging('finishCleaning', () => finishCleaningImpl(id, notes, photoIds))
 }
 
+export async function completeConsegna(id: string) {
+  return withLogging('completeConsegna', () => completeConsegnaImpl(id))
+}
+
 export async function updateExtraServices(
   id: string,
   description: string,
@@ -397,7 +448,7 @@ async function getLastCleaningForPropertyImpl(propertyId: string) {
       cleaning_staff:profiles!service_order_cleaning_staff(full_name)
     `)
     .eq('property_id', parsed.data)
-    .eq('status', 'done')
+    .or('and(status.eq.done,delivery_workflow.is.null),and(status.eq.done,delivery_workflow.eq.legacy),and(delivery_workflow.in.(cleaning,mixed),completed_at.not.is.null)')
     .order('cleaning_date', { ascending: false, nullsFirst: false })
     .order('completed_at', { ascending: false, nullsFirst: false })
     .limit(1)
@@ -415,7 +466,7 @@ async function getLastCleaningForPropertyImpl(propertyId: string) {
 
   return {
     orderNumber: data.order_number ?? 0,
-    date: data.cleaning_date || data.completed_at?.split('T')[0] || '',
+    date: data.cleaning_date || (data.completed_at ? getRomeDateOnly(data.completed_at) : ''),
     staffName: staffNames || 'Non assegnato'
   }
 }

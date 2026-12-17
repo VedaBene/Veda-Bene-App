@@ -17,6 +17,7 @@ import type { SupabaseServerClient, Viewer } from './viewer'
 import {
   loadAuthorizedServiceOrderPropertyOptions,
   loadAuthorizedServiceOrderOperationalFinancialFields,
+  loadAuthorizedConsegnaCompletion,
   loadAverageHoursForVisibleServiceOrders,
 } from './sensitive-data'
 import { romeDateRangeToUtcInterval } from '@/lib/utils/date-rome'
@@ -38,6 +39,8 @@ const SERVICE_ORDER_LIST_SELECT = `
   id,
   cleaning_staff_id,
   consegna_staff_id,
+  delivery_workflow,
+  consegna_done,
   cleaning_date,
   checkout_at,
   checkin_at,
@@ -63,9 +66,12 @@ const SERVICE_ORDER_LIST_SELECT = `
 
 const SERVICE_ORDER_DETAIL_SELECT = `
   id,
+  cleaning_cycle,
   property_id,
   cleaning_staff_id,
   consegna_staff_id,
+  delivery_workflow,
+  consegna_done,
   cleaning_date,
   checkout_at,
   checkin_at,
@@ -271,11 +277,12 @@ export async function getServiceOrderDetail(
 
   const cleaning_staff_ids = (staffRelations ?? []).map((r: { profile_id: string }) => r.profile_id)
 
-  const operationalFinancialFields = isAdminOrSecretaria
-    ? await loadAuthorizedServiceOrderOperationalFinancialFields(id)
-    : null
+  const [operationalFinancialFields, consegnaCompletedAt] = await Promise.all([
+    isAdminOrSecretaria ? loadAuthorizedServiceOrderOperationalFinancialFields(id) : null,
+    data.consegna_done && viewer.role !== 'cliente' ? loadAuthorizedConsegnaCompletion(id) : undefined,
+  ])
 
-  return toServiceOrderFormData(
+  const form = toServiceOrderFormData(
     {
       ...(data as ServiceOrderFormData),
       ...(operationalFinancialFields ?? {}),
@@ -284,6 +291,7 @@ export async function getServiceOrderDetail(
     viewer.role,
     viewer.userId,
   )
+  return consegnaCompletedAt ? { ...form, consegna_completed_at: consegnaCompletedAt } : form
 }
 
 export async function getServiceOrderFormOptions(

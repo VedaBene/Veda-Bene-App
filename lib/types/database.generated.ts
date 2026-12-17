@@ -361,12 +361,19 @@ export type Database = {
           cleaning_date: string | null
           cleaning_notes: string | null
           cleaning_staff_id: string | null
+          cleaning_staff_names: string[] | null
+          closed_at: string | null
           completed_at: string | null
           completion_notes: string | null
+          consegna_completed_at: string | null
+          consegna_completed_by: string | null
+          consegna_done: boolean
           consegna_fee: number
           consegna_staff_id: string | null
+          consegna_staff_name: string | null
           created_at: string
           cribs: number | null
+          delivery_workflow: string | null
           double_beds: number | null
           extra_services_description: string | null
           extra_services_price: number | null
@@ -394,12 +401,19 @@ export type Database = {
           cleaning_date?: string | null
           cleaning_notes?: string | null
           cleaning_staff_id?: string | null
+          cleaning_staff_names?: string[] | null
+          closed_at?: string | null
           completed_at?: string | null
           completion_notes?: string | null
+          consegna_completed_at?: string | null
+          consegna_completed_by?: string | null
+          consegna_done?: boolean
           consegna_fee?: number
           consegna_staff_id?: string | null
+          consegna_staff_name?: string | null
           created_at?: string
           cribs?: number | null
+          delivery_workflow?: string | null
           double_beds?: number | null
           extra_services_description?: string | null
           extra_services_price?: number | null
@@ -427,12 +441,19 @@ export type Database = {
           cleaning_date?: string | null
           cleaning_notes?: string | null
           cleaning_staff_id?: string | null
+          cleaning_staff_names?: string[] | null
+          closed_at?: string | null
           completed_at?: string | null
           completion_notes?: string | null
+          consegna_completed_at?: string | null
+          consegna_completed_by?: string | null
+          consegna_done?: boolean
           consegna_fee?: number
           consegna_staff_id?: string | null
+          consegna_staff_name?: string | null
           created_at?: string
           cribs?: number | null
+          delivery_workflow?: string | null
           double_beds?: number | null
           extra_services_description?: string | null
           extra_services_price?: number | null
@@ -496,6 +517,7 @@ export type Database = {
           property_name: string
         }[]
       }
+      is_service_order_consegna_enabled: { Args: never; Returns: boolean }
       record_failed_login: {
         Args: { p_email_key: string; p_ip_key: string }
         Returns: {
@@ -569,6 +591,20 @@ export type Database = {
           p_total_price?: number
         }
         Returns: string
+      }
+      save_service_order_with_consegna: {
+        Args: { p_cleaning_staff_ids: string[]; p_order: Json; p_solo: boolean }
+        Returns: string
+      }
+      transition_service_order_activity: {
+        Args: {
+          p_activity: string
+          p_actor_id: string
+          p_cycle: number
+          p_id: string
+          p_notes?: string
+        }
+        Returns: undefined
       }
     }
     Enums: {
@@ -702,4 +738,3 @@ export const Constants = {
     Enums: {},
   },
 } as const
-

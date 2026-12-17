@@ -199,6 +199,7 @@ export function buildReceivablePrintBody(report: ReceivableReport): string {
       ${renderReceivableSection('1. Standard', '', report.standard, false)}
       ${renderReceivableSection('2. Ripasso', 'ripasso', report.ripasso, true)}
       ${renderReceivableSection('3. Out Long Stay', 'out-long-stay', report.outLongStay, true)}
+      ${report.soloConsegna ? renderReceivableSection('4. Solo Consegna', 'standard', report.soloConsegna, true) : ''}
       <div class="grand-total"><span>Total geral</span><span>${receivableMoney(report.grandTotal)}</span></div>
     </div>`
 }

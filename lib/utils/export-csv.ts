@@ -69,6 +69,8 @@ export function formatReceivableCSV(report: ReceivableReport): string {
     'Numero OS',
     'Cliente',
     'Immobile',
+    'Responsável pela limpeza',
+    'Responsável pela CONSEGNA',
     'Status Preço',
     'Motivo Pendência',
     'PX',
@@ -92,15 +94,18 @@ export function formatReceivableCSV(report: ReceivableReport): string {
     ['Standard', report.standard],
     ['Ripasso', report.ripasso],
     ['Out Long Stay', report.outLongStay],
+    ['Solo Consegna', report.soloConsegna],
   ] as const
 
   const rows = sections.flatMap(([sectionLabel, section]) =>
-    section.rows.map(item => row([
+    (section?.rows ?? []).map(item => row([
       sectionLabel,
       item.cleaningDate,
       item.orderNumber,
       item.clientName,
       item.propertyName,
+      item.cleaningStaffNames?.join('; '),
+      item.consegnaStaffName,
       item.financialStatus === 'pending' ? 'PENDENTE' : 'CALCULADO',
       item.financialStatus === 'pending'
         ? (item.pendingReason ? (PENDING_REASON_LABEL[item.pendingReason] ?? item.pendingReason) : 'Preço não calculado')

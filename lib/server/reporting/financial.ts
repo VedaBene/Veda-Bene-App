@@ -245,6 +245,9 @@ export async function getDashboardReportingData(): Promise<DashboardData> {
   }>(topYearRes, 'top_year')
 
   const recentOrders = unwrap<{
+    status: string
+    delivery_workflow: string | null
+    closed_at: string | null
     completed_at: string | null
     total_price: number | null
     cleaning_staff: { id: string }[] | null
@@ -259,7 +262,10 @@ export async function getDashboardReportingData(): Promise<DashboardData> {
     label,
     value: roundMoney(
       recentOrders
-        .filter(order => order.completed_at && getRomeMonthKey(order.completed_at) === key)
+        .filter(order => {
+          const closure = order.closed_at ?? order.completed_at
+          return order.status === 'done' && closure && getRomeMonthKey(closure) === key
+        })
         .reduce((sum, order) => sum + (order.total_price ?? 0), 0),
     ),
   }))
@@ -269,7 +275,7 @@ export async function getDashboardReportingData(): Promise<DashboardData> {
 
   const staffCostByMonth: MonthStat[] = months.map(({ key, label }) => {
     const monthOrders = recentOrders.filter(
-      order => order.completed_at && getRomeMonthKey(order.completed_at) === key,
+      order => order.completed_at && order.delivery_workflow !== 'solo_consegna' && getRomeMonthKey(order.completed_at) === key,
     )
     let cost = 0
 

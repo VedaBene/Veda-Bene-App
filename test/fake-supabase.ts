@@ -7,7 +7,8 @@ type QueryFilter =
   | { kind: 'lte'; column: string; value: unknown }
   | { kind: 'lt'; column: string; value: unknown }
   | { kind: 'in'; column: string; values: unknown[] }
-  | { kind: 'or'; clauses: { column: string; value: unknown }[] }
+  | { kind: 'is' | 'not.is'; column: string; value: null }
+  | { kind: 'and' | 'or'; clauses: QueryFilter[] }
 
 export type SupabaseSelectCall = {
   table: string
@@ -95,12 +96,7 @@ export class FakeQuery implements PromiseLike<FakeQueryResult> {
   }
 
   or(expression: string): this {
-    const clauses = expression.split(',').flatMap(part => {
-      const [column, operator, ...valueParts] = part.split('.')
-      if (operator !== 'eq') return []
-      return [{ column, value: valueParts.join('.') }]
-    })
-    this.filters.push({ kind: 'or', clauses })
+    this.filters.push({ kind: 'or', clauses: splitClauses(expression).map(parseClause) })
     return this
   }
 
@@ -178,8 +174,54 @@ function matchesFilter(row: Row, filter: QueryFilter): boolean {
       return row[filter.column] != null && String(row[filter.column]) < String(filter.value)
     case 'in':
       return filter.values.includes(row[filter.column])
+    case 'is':
+      return row[filter.column] == null
+    case 'not.is':
+      return row[filter.column] != null
+    case 'and':
+      return filter.clauses.every(clause => matchesFilter(row, clause))
     case 'or':
-      return filter.clauses.some(clause => row[clause.column] === clause.value)
+      return filter.clauses.some(clause => matchesFilter(row, clause))
+  }
+}
+
+function splitClauses(expression: string): string[] {
+  const clauses = []
+  let start = 0
+  let depth = 0
+  for (let index = 0; index < expression.length; index++) {
+    const character = expression[index]
+    if (character === '(') depth++
+    if (character === ')') depth--
+    if (character === ',' && depth === 0) {
+      clauses.push(expression.slice(start, index))
+      start = index + 1
+    }
+  }
+  return [...clauses, expression.slice(start)]
+}
+
+function parseClause(clause: string): QueryFilter {
+  const nested = /^(and|or)\((.*)\)$/.exec(clause)
+  if (nested) return { kind: nested[1] === 'and' ? 'and' : 'or', clauses: splitClauses(nested[2]).map(parseClause) }
+  const comparison = /^([^.]+)\.(eq|gte|gt|lte|lt|in|not\.is|is)\.(.*)$/.exec(clause)
+  if (!comparison) throw new Error(`Unsupported fake Supabase filter: ${clause}`)
+  const [, column, operator, value] = comparison
+  switch (operator) {
+    case 'in':
+      return { kind: operator, column, values: value.slice(1, -1).split(',') }
+    case 'is':
+    case 'not.is':
+      if (value !== 'null') throw new Error(`Unsupported fake Supabase filter: ${clause}`)
+      return { kind: operator, column, value: null }
+    case 'eq':
+    case 'gte':
+    case 'gt':
+    case 'lte':
+    case 'lt':
+      return { kind: operator, column, value }
+    default:
+      throw new Error(`Unsupported fake Supabase filter: ${clause}`)
   }
 }
 

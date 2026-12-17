@@ -6,7 +6,7 @@ import { Plus } from 'lucide-react'
 import { getCurrentViewer } from '@/lib/server/data-access/viewer'
 import { getServiceOrderList, getServiceOrderFormOptions } from '@/lib/server/data-access/service-orders'
 import { serviceOrderListSearchParamsSchema } from '@/lib/server/validation/contracts'
-import { isCleaningPhotosEnabled } from '@/lib/server/features'
+import { isCleaningPhotosEnabled, isConsegnaWorkflowEnabled } from '@/lib/server/features'
 import {
   getOperationalServiceOrderVisibility,
   isOperationalStaffRole,
@@ -32,7 +32,8 @@ export default async function ServiceOrdersPage(props: PageProps<never>) {
 
   const [
     { active, done, doneForExport, doneTotalPages, doneTotalCount },
-    { staff }
+    { staff },
+    consegnaWorkflowEnabled,
   ] = await Promise.all([
     getServiceOrderList(supabase, viewer, {
       donePage: filters.donePage,
@@ -48,6 +49,7 @@ export default async function ServiceOrdersPage(props: PageProps<never>) {
     operationalVisibility
       ? Promise.resolve({ properties: [], staff: [] })
       : getServiceOrderFormOptions(supabase, viewer),
+    isConsegnaWorkflowEnabled(supabase),
   ])
 
   return (
@@ -82,6 +84,7 @@ export default async function ServiceOrdersPage(props: PageProps<never>) {
         operationalVisibility={operationalVisibility}
         romeDate={visibility.today}
         cleaningPhotosEnabled={isCleaningPhotosEnabled()}
+        consegnaWorkflowEnabled={consegnaWorkflowEnabled}
       />
     </div>
   )

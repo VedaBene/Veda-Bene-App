@@ -1,0 +1,187 @@
+import { expect, test, type Browser, type Page } from '@playwright/test'
+import { createClient } from '@supabase/supabase-js'
+
+type Order = { id: string; order_number: number }
+type Role = 'admin' | 'secretaria' | 'limpeza' | 'consegna' | 'cliente'
+type Credentials = { email: string; password: string }
+const fixture = JSON.parse(Buffer.from(process.env.E2E_FIXTURE_B64!, 'base64url').toString('utf8')) as {
+  today: string
+  users: Record<Role, Credentials>
+  consegna: { mixed: Order; samePerson: Order; soloProperty: string }
+}
+
+async function signIn(browser: Browser, role: Role) {
+  const context = await browser.newContext({ baseURL: process.env.E2E_BASE_URL })
+  const page = await context.newPage()
+  await page.goto('/login')
+  await page.getByLabel('Email').fill(fixture.users[role].email)
+  await page.getByLabel('Password').fill(fixture.users[role].password)
+  await page.getByRole('button', { name: 'Accedi', exact: true }).click()
+  await expect(page).toHaveURL(/\/service-orders$/)
+  return { context, page }
+}
+
+async function fetchCSV(page: Page, kind: 'receivable' | 'payable') {
+  const response = await page.request.get(`/api/export/${kind}?start=${fixture.today}&end=${fixture.today}`)
+  expect(response.status()).toBe(200)
+  return response.text()
+}
+
+function findOrderInCsv(csv: string, number: number) {
+  return csv.split('\n').slice(1).find(line => line.split(',', 3)[2] === String(number))
+}
+
+async function dashboardTotals(page: Page) {
+  await page.goto('/dashboard')
+  const revenue = await page.getByText('Receita do Mês', { exact: true }).locator('..').locator('p').nth(1).innerText()
+  const hours = await page.getByText('Horas Trabalhadas', { exact: true }).locator('..').locator('p').nth(1).innerText()
+  return { revenue: Number(revenue.replace('€', '').trim()), hours }
+}
+
+async function confirmCleaning(page: Page, action: 'Avvia Pulizia' | 'Completa Pulizia') {
+  await page.getByRole('button', { name: action, exact: true }).click()
+  await page.getByRole('button', { name: 'Conferma', exact: true }).click()
+  await expect(page.getByRole('heading', { name: action, exact: true })).toHaveCount(0)
+}
+
+test('secretary creates Solo Consegna and the assignee closes it for ten euros', async ({ browser }) => {
+  const office = await signIn(browser, 'secretaria')
+  const delivery = await signIn(browser, 'consegna')
+  const admin = await signIn(browser, 'admin')
+  try {
+    const before = await dashboardTotals(admin.page)
+    await office.page.goto('/service-orders/new')
+    await office.page.getByRole('combobox').first().selectOption({ label: fixture.consegna.soloProperty })
+    await office.page.getByRole('checkbox', { name: 'Solo Consegna' }).check()
+    await expect(office.page.getByText('Responsabile Pulizia', { exact: true })).toHaveCount(0)
+    await office.page.getByRole('button', { name: 'Crea O.L.' }).click()
+    await expect(office.page.getByText('Solo Consegna richiede una data e un addetto alla consegna.')).toBeVisible()
+    await office.page.getByLabel('Data Consegna').fill(fixture.today)
+    await office.page.getByRole('combobox', { name: 'Responsabile Consegna' })
+      .selectOption({ label: 'Sensitive Smoke consegna' })
+    await office.page.getByRole('button', { name: 'Crea O.L.' }).click()
+    await expect(office.page).toHaveURL(/\/service-orders$/)
+
+    await delivery.page.reload()
+    const row = delivery.page.getByRole('row').filter({ hasText: fixture.consegna.soloProperty })
+    await expect(row).toHaveCount(1)
+    await expect(row.getByRole('button', { name: 'Avvia' })).toHaveCount(0)
+    const href = (await row.getByRole('link', { name: 'Vedi' }).getAttribute('href'))!
+    await row.getByRole('button', { name: 'Completa consegna' }).click()
+    await expect(row.getByText('Completato', { exact: true })).toBeVisible()
+    await delivery.page.goto(href)
+    await expect(delivery.page.locator('time[datetime]')).toBeVisible()
+
+    const csv = await fetchCSV(admin.page, 'receivable')
+    const records = csv.split('\n')
+    expect(records[0]).toContain('Immobile,Responsável pela limpeza,Responsável pela CONSEGNA,Status Preço')
+    const soloRows = records.filter(line => line.startsWith('Solo Consegna,') && line.includes(fixture.consegna.soloProperty))
+    expect(soloRows).toHaveLength(1)
+    expect(soloRows[0]).toContain(`,${fixture.consegna.soloProperty},,Sensitive Smoke consegna,CALCULADO,`)
+    expect(soloRows[0]).toMatch(/,0,10,10$/)
+    expect(await fetchCSV(admin.page, 'payable')).not.toContain(fixture.consegna.soloProperty)
+    const after = await dashboardTotals(admin.page)
+    expect(after.revenue - before.revenue).toBeCloseTo(10, 2)
+    expect(after.hours).toBe(before.hours)
+  } finally {
+    await Promise.all([office.context.close(), delivery.context.close(), admin.context.close()])
+  }
+})
+
+test('mixed order exposes yellow pending state, keeps cleaning payable and protects the delivery timestamp', async ({ browser }) => {
+  const order = fixture.consegna.mixed
+  const path = `/service-orders/${order.id}`
+  const cleaner = await signIn(browser, 'limpeza')
+  const delivery = await signIn(browser, 'consegna')
+  const office = await signIn(browser, 'secretaria')
+  const admin = await signIn(browser, 'admin')
+  const customer = await signIn(browser, 'cliente')
+  try {
+    await cleaner.page.goto(path)
+    await confirmCleaning(cleaner.page, 'Avvia Pulizia')
+    await confirmCleaning(cleaner.page, 'Completa Pulizia')
+    await expect(cleaner.page.getByText('Consegna da completare')).toBeVisible()
+    await expect(cleaner.page.getByText('Tempo totale:', { exact: false })).toBeVisible()
+    await expect(cleaner.page.getByRole('button', { name: 'Completa Pulizia' })).toHaveCount(0)
+    await expect(cleaner.page.getByText('In corso da')).toHaveCount(0)
+    await office.page.goto(path)
+    const pending = office.page.getByText('Consegna da completare')
+    await expect(pending).toBeVisible()
+    await expect(pending).toHaveClass(/bg-warning-bg/)
+    expect(findOrderInCsv(await fetchCSV(admin.page, 'payable'), order.order_number)).toBeDefined()
+    expect(findOrderInCsv(await fetchCSV(admin.page, 'receivable'), order.order_number)).toBeUndefined()
+
+    await delivery.page.goto(path)
+    await expect(delivery.page.getByRole('button', { name: 'Avvia Pulizia' })).toHaveCount(0)
+    const confirm = delivery.page.getByRole('button', { name: 'Completa consegna' })
+    await expect(confirm).toHaveClass(/bg-warning-bg/)
+    await confirm.click()
+    const confirmationTime = delivery.page.locator('time[datetime]')
+    await expect(confirmationTime).toBeVisible()
+    const timestamp = await confirmationTime.getAttribute('datetime')
+    expect(timestamp).toBeTruthy()
+
+    for (const viewer of [office, cleaner, admin]) {
+      await viewer.page.goto(path)
+      await expect(viewer.page.locator('time[datetime]')).toHaveAttribute('datetime', timestamp!)
+    }
+    await customer.page.goto(path)
+    await expect(customer.page.locator('time[datetime]')).toHaveCount(0)
+    const response = await customer.page.request.get(path)
+    expect(response.status()).toBe(200)
+    expect(await response.text()).not.toContain(timestamp)
+    const paid = findOrderInCsv(await fetchCSV(admin.page, 'receivable'), order.order_number)
+    expect(paid).toMatch(/^Out Long Stay,.*CALCULADO,/)
+  } finally {
+    await Promise.all([cleaner.context.close(), delivery.context.close(), office.context.close(), admin.context.close(), customer.context.close()])
+  }
+})
+
+test('the same employee sees the two actions side by side on desktop and stacked on a phone', async ({ browser }) => {
+  const order = fixture.consegna.samePerson
+  const { page, context } = await signIn(browser, 'limpeza')
+  try {
+    await page.setViewportSize({ width: 1440, height: 950 })
+    const row = page.getByRole('row').filter({ hasText: `#${order.order_number}` })
+    const desktopConsegna = row.getByRole('button', { name: 'Completa consegna' })
+    const desktopCleaning = row.getByRole('button', { name: 'Avvia', exact: true })
+    await expect(desktopConsegna).toBeVisible()
+    await expect(desktopCleaning).toBeVisible()
+    const desktopDeliveryBox = (await desktopConsegna.boundingBox())!
+    const desktopCleaningBox = (await desktopCleaning.boundingBox())!
+    expect(desktopDeliveryBox.x + desktopDeliveryBox.width).toBeLessThan(desktopCleaningBox.x)
+    expect(Math.abs(desktopDeliveryBox.y - desktopCleaningBox.y)).toBeLessThan(12)
+
+    await page.setViewportSize({ width: 390, height: 840 })
+    const card = page.locator(`a[href="/service-orders/${order.id}"]`).filter({ visible: true }).locator('..')
+    const mobileConsegna = card.getByRole('button', { name: 'Completa consegna' })
+    const mobileCleaning = card.getByRole('button', { name: 'Avvia Pulizia' })
+    await expect(mobileConsegna).toBeVisible()
+    await expect(mobileCleaning).toBeVisible()
+    const mobileDeliveryBox = (await mobileConsegna.boundingBox())!
+    expect(mobileDeliveryBox.height).toBeGreaterThanOrEqual(44)
+    expect(mobileDeliveryBox.y + mobileDeliveryBox.height).toBeLessThan((await mobileCleaning.boundingBox())!.y)
+
+    await mobileConsegna.click()
+    await expect(card.getByText('Consegna completata')).toBeVisible()
+    await expect(mobileCleaning).toBeVisible()
+    await page.goto(`/service-orders/${order.id}`)
+    await confirmCleaning(page, 'Avvia Pulizia')
+    await confirmCleaning(page, 'Completa Pulizia')
+    await expect(page.locator('time[datetime]')).toBeVisible()
+
+    const dataApi = createClient(process.env.E2E_SUPABASE_URL!, process.env.E2E_SUPABASE_PUBLISHABLE_KEY!, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    })
+    const auth = await dataApi.auth.signInWithPassword(fixture.users.limpeza)
+    expect(auth.error).toBeNull()
+    const result = await dataApi.from('service_orders')
+      .select('status, consegna_done').eq('id', order.id).single()
+    expect(result.data).toEqual({ status: 'done', consegna_done: true })
+    const protectedFields = await dataApi.from('service_orders')
+      .select('consegna_completed_at, closed_at').eq('id', order.id).single()
+    expect(protectedFields.error?.code).toBe('42501')
+  } finally {
+    await context.close()
+  }
+})

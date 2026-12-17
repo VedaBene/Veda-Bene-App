@@ -23,6 +23,8 @@ export function PropertyStaffSection({
   selectedProperty,
   canEdit,
   isCliente,
+  soloConsegna = false,
+  onSoloConsegnaChange,
   lastCleaning,
 }: {
   isOpen: boolean
@@ -38,6 +40,8 @@ export function PropertyStaffSection({
   selectedProperty?: ServiceOrderPropertyOption
   canEdit: boolean
   isCliente: boolean
+  soloConsegna?: boolean
+  onSoloConsegnaChange?: (value: boolean) => void
   lastCleaning?: {
     orderNumber: number
     date: string
@@ -54,7 +58,7 @@ export function PropertyStaffSection({
         </select>
         {selectedProperty && (
           <p className="mt-1.5 text-xs text-muted-foreground">
-            {selectedProperty.avg_cleaning_hours != null && (
+            {!soloConsegna && selectedProperty.avg_cleaning_hours != null && (
               <span>Tempo Stimato: {selectedProperty.avg_cleaning_hours}h · </span>
             )}
             {selectedProperty.min_guests != null && selectedProperty.max_guests != null && (
@@ -72,7 +76,19 @@ export function PropertyStaffSection({
 
       {!isCliente && (
         <>
-          <Field label="Responsabile Pulizia" full>
+          {(onSoloConsegnaChange || soloConsegna) && (
+            <label className="col-span-full inline-flex items-center gap-2 text-sm font-medium">
+              <input
+                type="checkbox"
+                checked={soloConsegna}
+                disabled={!onSoloConsegnaChange}
+                onChange={event => onSoloConsegnaChange?.(event.target.checked)}
+                className="h-4 w-4 accent-accent"
+              />
+              <span>Solo Consegna</span>
+            </label>
+          )}
+          {!soloConsegna && <Field label="Responsabile Pulizia" full>
             <div className="space-y-2">
               {(cleaningStaffIds.length === 0 ? [''] : cleaningStaffIds).map((id, index) => (
                 <div key={index} className="flex items-center gap-2">
@@ -120,10 +136,10 @@ export function PropertyStaffSection({
                 </button>
               )}
             </div>
-          </Field>
+          </Field>}
 
-          <Field label="Responsabile Consegna">
-            <select value={consegnaStaffId} onChange={e => onConsegnaStaffIdChange(e.target.value)} disabled={!canEdit} className={inputCls}>
+          <Field label="Responsabile Consegna" required={soloConsegna}>
+            <select aria-label="Responsabile Consegna" value={consegnaStaffId} onChange={e => onConsegnaStaffIdChange(e.target.value)} disabled={!canEdit} required={soloConsegna} className={inputCls}>
               <option value="">— Non assegnato —</option>
               {staff.map(s => (<option key={s.id} value={s.id}>{s.full_name}</option>))}
             </select>
@@ -145,6 +161,7 @@ export function VisitDetailsSection({
   onCheckinAtChange,
   canEdit,
   urgencyWarning,
+  soloConsegna = false,
 }: {
   isOpen: boolean
   onToggle: () => void
@@ -156,16 +173,19 @@ export function VisitDetailsSection({
   onCheckinAtChange: (value: string) => void
   canEdit: boolean
   urgencyWarning: boolean
+  soloConsegna?: boolean
 }) {
   return (
     <Section title="2. Dettagli Visita" icon={<CalendarDays size={18} />} isOpen={isOpen} onToggle={onToggle}>
-      <Field label="Data Pulizia (opzionale)">
+      <Field label={soloConsegna ? 'Data Consegna' : 'Data Pulizia (opzionale)'} required={soloConsegna}>
         <div className="flex items-center gap-1.5">
           <input
             type="date"
+            aria-label={soloConsegna ? 'Data Consegna' : 'Data Pulizia'}
             value={cleaningDate}
             onChange={e => onCleaningDateChange(e.target.value)}
             disabled={!canEdit}
+            required={soloConsegna}
             className={inputCls}
           />
           {cleaningDate && canEdit && (

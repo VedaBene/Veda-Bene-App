@@ -215,7 +215,7 @@ describe('canonical financial reporting producers', () => {
     await expect(getPayableStatementRows(asSupabase(fake), filters)).resolves.toEqual([])
   })
 
-  it('correctly aggregates dashboard monthly stats grouping completed_at by Rome calendar month', async () => {
+  it('assigns revenue to the Rome closure month and staff cost to the earlier cleaning month', async () => {
     sensitiveDataMocks.loadDashboardFinancialSource.mockResolvedValue({
       properties: { status: 'fulfilled', value: { data: [{ property_id: 'p1' }] } },
       hours: { status: 'fulfilled', value: { data: [{ worked_minutes: 120, property: { avg_cleaning_hours: 2 } }] } },
@@ -227,12 +227,20 @@ describe('canonical financial reporting producers', () => {
         value: {
           data: [
             {
-              // 22:30 UTC on 31/07 is 00:30 on 01/08 in Rome (CEST) -> belongs to August
-              completed_at: '2026-07-31T22:30:00.000Z',
+              status: 'done',
+              delivery_workflow: 'mixed',
+              completed_at: '2026-07-31T21:30:00.000Z',
+              closed_at: '2026-07-31T22:30:00.000Z',
               total_price: 200,
               cleaning_staff: [{ id: 'staff-1' }],
               worked_minutes: 60,
               property: { avg_cleaning_hours: 1 },
+            },
+            {
+              status: 'done', delivery_workflow: 'solo_consegna',
+              completed_at: null, closed_at: '2026-07-31T22:45:00.000Z',
+              total_price: 10, cleaning_staff: [], worked_minutes: null,
+              property: { avg_cleaning_hours: 9 },
             },
           ],
         },
@@ -247,7 +255,9 @@ describe('canonical financial reporting producers', () => {
       },
     })
 
-    const dashboard = await getDashboardReportingData()
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-08-15T12:00:00.000Z'))
+    const dashboard = await getDashboardReportingData().finally(() => vi.useRealTimers())
 
     expect(dashboard.propertiesThisMonth).toBe(1)
     expect(dashboard.hoursThisMonth).toBe(2)
@@ -255,10 +265,9 @@ describe('canonical financial reporting producers', () => {
     expect(dashboard.topMonth).toHaveLength(1)
     expect(dashboard.topYear).toHaveLength(1)
 
-    // Verify monthly stats
-    const augStat = dashboard.revenueByMonth.find(m => m.month === '2026-08')
-    if (augStat) {
-      expect(augStat.value).toBe(200)
-    }
+    expect(dashboard.revenueByMonth.find(m => m.month === '2026-08')?.value).toBe(210)
+    expect(dashboard.revenueByMonth.find(m => m.month === '2026-07')?.value).toBe(0)
+    expect(dashboard.staffCostByMonth.find(m => m.month === '2026-07')?.value).toBe(20)
+    expect(dashboard.staffCostByMonth.find(m => m.month === '2026-08')?.value).toBe(0)
   })
 })

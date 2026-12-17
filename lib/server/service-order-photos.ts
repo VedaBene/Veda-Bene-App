@@ -42,6 +42,7 @@ type TrackingOrder = {
   started_at: string | null
   completed_at: string | null
   cleaning_cycle: number
+  delivery_workflow?: string | null
 }
 
 async function loadAuthorizedOrderForPhase(
@@ -52,11 +53,14 @@ async function loadAuthorizedOrderForPhase(
 ): Promise<TrackingOrder> {
   if (!PHOTO_OPERATOR_ROLES.has(viewer.role)) throw new Error('Sem permissão')
 
-  const { data, error } = await supabase
-    .from('service_orders')
-    .select('id, status, started_at, completed_at, cleaning_cycle')
-    .eq('id', serviceOrderId)
-    .maybeSingle()
+  const selection = 'id, status, started_at, completed_at, cleaning_cycle, delivery_workflow'
+  const orders = supabase.from('service_orders')
+  const query = viewer.role === 'limpeza'
+    ? orders.select(`${selection}, assignment:service_order_cleaning_staff!inner(profile_id)` as const)
+        .eq('assignment.profile_id', viewer.userId)
+    : orders.select(selection)
+  query.eq('id', serviceOrderId)
+  const { data, error } = await query.maybeSingle()
 
   if (error) throw new Error('Não foi possível consultar a O.S.')
   if (!data) throw new Error('O.L. non trovato o non autorizzato.')

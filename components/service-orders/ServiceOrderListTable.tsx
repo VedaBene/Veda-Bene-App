@@ -6,6 +6,8 @@ import { Button } from '@/components/ui/Button'
 import type { Role } from '@/lib/types/database'
 import type { ServiceOrderListItem } from '@/lib/types/view-models'
 import { canOperateCleaningTracking, getCleaningTrackingAction } from '@/lib/service-order-tracking'
+import { getConsegnaStatus } from '@/lib/service-order-consegna'
+import { ConsegnaControl } from './ConsegnaControl'
 import { LiveTimer, formatWorkedTime } from './LiveTimer'
 import { UrgencyBadge } from './UrgencyBadge'
 import {
@@ -85,6 +87,7 @@ export function ServiceOrderListTable({
   userId,
   onStart,
   onFinish,
+  consegnaWorkflowEnabled = false,
 }: {
   orders: ServiceOrderListItem[]
   role: Role
@@ -92,6 +95,7 @@ export function ServiceOrderListTable({
   userId?: string
   onStart?: (o: ServiceOrderListItem) => void
   onFinish?: (o: ServiceOrderListItem) => void
+  consegnaWorkflowEnabled?: boolean
 }) {
   const isCliente = role === 'cliente'
 
@@ -104,7 +108,10 @@ export function ServiceOrderListTable({
       <div className="notranslate flex flex-col gap-3 px-3 py-3 md:hidden" translate="no">
         {orders.map((os) => {
           const canOperate = canOperateCleaningTracking(role, userId, os)
+            && (consegnaWorkflowEnabled || os.delivery_workflow !== 'mixed')
           const trackingAction = canOperate ? getCleaningTrackingAction(os) : null
+          const isSolo = os.delivery_workflow === 'solo_consegna'
+          const showConsegna = !isCliente && getConsegnaStatus(os, consegnaWorkflowEnabled) !== null
           return (
             <div key={`${os.id}:${os.status}`} className="bg-card rounded-xl border border-border p-4 shadow-sm">
               <Link href={`/service-orders/${os.id}`} className="block active:scale-[0.98] transition-transform">
@@ -120,7 +127,7 @@ export function ServiceOrderListTable({
                     {os.property?.name ?? '—'}
                   </h3>
                   <UrgencyBadge isUrgent={os.is_urgent && os.status !== 'done'} />
-                  <PricingModeBadge mode={os.pricing_mode} />
+                  {isSolo ? <span className="text-xs text-muted-foreground">Solo Consegna</span> : <PricingModeBadge mode={os.pricing_mode} />}
                 </div>
 
                 <div className="grid grid-cols-2 gap-y-3 gap-x-4 text-xs text-muted-foreground">
@@ -134,7 +141,7 @@ export function ServiceOrderListTable({
                   )}
                   <div>
                     <span className="block text-[10px] font-bold uppercase tracking-wider mb-0.5 text-muted-foreground/60">
-                      Pulizia
+                      {isSolo ? 'Data Consegna' : 'Pulizia'}
                     </span>
                     <span className="font-semibold text-foreground/80">{formatDate(os.cleaning_date)}</span>
                   </div>
@@ -168,7 +175,7 @@ export function ServiceOrderListTable({
                     <span className="font-medium">{formatDateTime(os.checkin_at)}</span>
                   </div>
 
-                  {!isCliente && os.status === 'in_progress' && os.started_at && (
+                  {!isCliente && os.status === 'in_progress' && os.started_at && !os.completed_at && (
                     <div className="col-span-2">
                       <span className="block text-[10px] font-bold uppercase tracking-wider mb-0.5 text-muted-foreground/60">
                         Tempo in corso
@@ -180,12 +187,13 @@ export function ServiceOrderListTable({
                     </div>
                   )}
 
-                  {os.status === 'done' && (os.completed_at || (!isCliente && os.worked_minutes != null)) && (
+                  {(os.completed_at && (os.status === 'done' || !isCliente)
+                    || (os.status === 'done' && !isCliente && os.worked_minutes != null)) && (
                     <div className="col-span-2">
                       {os.completed_at && (
                         <>
                           <span className="block text-[10px] font-bold uppercase tracking-wider mb-0.5 text-muted-foreground/60">
-                            Conclusa
+                            Pulizia conclusa
                           </span>
                           <span className="font-semibold text-foreground/80">{formatDateTime(os.completed_at)}</span>
                         </>
@@ -205,8 +213,9 @@ export function ServiceOrderListTable({
                 </div>
               </Link>
 
-              {canOperate && (onStart || onFinish) && (
-                <div className="mt-3 pt-3 border-t border-border/50">
+              {(showConsegna || (trackingAction && (onStart || onFinish))) && (
+                <div className="mt-3 space-y-2 border-t border-border/50 pt-3">
+                  {showConsegna && <ConsegnaControl key={`consegna-mobile-${os.id}`} order={os} role={role} userId={userId} enabled={consegnaWorkflowEnabled} />}
                   <TrackingActions key={`tracking-actions-mobile-${os.id}-${os.status}-${trackingAction ?? 'none'}`} order={os} canOperate={canOperate} onStart={onStart} onFinish={onFinish} />
                 </div>
               )}
@@ -238,6 +247,7 @@ export function ServiceOrderListTable({
           <tbody className="divide-y divide-border/30">
             {orders.map((os) => {
               const canOperate = canOperateCleaningTracking(role, userId, os)
+                && (consegnaWorkflowEnabled || os.delivery_workflow !== 'mixed')
               const trackingAction = canOperate ? getCleaningTrackingAction(os) : null
               return (
                 <tr key={`${os.id}:${os.status}`} className="transition-colors hover:bg-muted/30">
@@ -246,7 +256,9 @@ export function ServiceOrderListTable({
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-medium text-foreground">{os.property?.name ?? '—'}</span>
                       <UrgencyBadge isUrgent={os.is_urgent && os.status !== 'done'} />
-                      <PricingModeBadge mode={os.pricing_mode} />
+                      {os.delivery_workflow === 'solo_consegna'
+                        ? <span className="text-xs text-muted-foreground">Solo Consegna</span>
+                        : <PricingModeBadge mode={os.pricing_mode} />}
                     </div>
                   </td>
                   <td className="px-3 py-3 text-xs text-foreground/70 max-w-[180px] whitespace-pre-wrap break-words"><span>{os.cleaning_notes || '—'}</span></td>
@@ -262,16 +274,17 @@ export function ServiceOrderListTable({
                   <td className="px-3 py-3">
                     <div className="flex items-center justify-center gap-2">
                       <ServiceOrderStatusBadge status={os.status} />
-                      {!isCliente && os.status === 'in_progress' && os.started_at && (
+                      {!isCliente && os.status === 'in_progress' && os.started_at && !os.completed_at && (
                         <div className="flex items-center gap-1">
                           <Timer size={13} className="text-info" />
                           <LiveTimer key={`live-timer-desktop-${os.id}-${os.status}-${os.started_at}`} startedAt={os.started_at} />
                         </div>
                       )}
-                      {os.status === 'done' && (os.completed_at || (!isCliente && os.worked_minutes != null)) && (
+                      {(os.completed_at && (os.status === 'done' || !isCliente)
+                        || (os.status === 'done' && !isCliente && os.worked_minutes != null)) && (
                         <span className="text-[11px] leading-4 text-muted-foreground text-left whitespace-nowrap">
                           {os.completed_at && (
-                            <span className="block"><span className="font-medium">Conclusa:</span> {formatDateTime(os.completed_at)}</span>
+                            <span className="block"><span className="font-medium">Pulizia conclusa:</span> {formatDateTime(os.completed_at)}</span>
                           )}
                           {!isCliente && os.worked_minutes != null && (
                             <span className="block"><span className="font-medium">Tempo:</span> {formatWorkedTime(os.worked_minutes)}</span>
@@ -282,6 +295,7 @@ export function ServiceOrderListTable({
                   </td>
                   <td className="px-3 py-3 text-right">
                     <div className="flex items-center justify-end gap-2">
+                      <ConsegnaControl key={`consegna-desktop-${os.id}`} order={os} role={role} userId={userId} enabled={consegnaWorkflowEnabled} />
                       {canOperate && <TrackingActions key={`tracking-actions-desktop-${os.id}-${os.status}-${trackingAction ?? 'none'}`} order={os} canOperate={canOperate} onStart={onStart} onFinish={onFinish} compact />}
                       <Link href={`/service-orders/${os.id}`} className="text-xs font-medium text-accent hover:text-accent/80 transition-colors">
                         Vedi

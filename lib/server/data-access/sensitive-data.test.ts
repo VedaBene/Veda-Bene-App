@@ -109,9 +109,11 @@ describe('authorized sensitive-data adapter', () => {
       expect(call.columns).toContain('completion_notes')
       expect(call.columns).not.toContain('*')
     }
-    expect(csvRows.map(({ cleaning_notes, completion_notes, ...row }) => {
+    expect(csvRows.map(({ cleaning_notes, completion_notes, cleaning_staff_names, consegna_staff_name, ...row }) => {
       expect(cleaning_notes === null || typeof cleaning_notes === 'string').toBe(true)
       expect(typeof completion_notes).toBe('string')
+      expect(cleaning_staff_names).toEqual([])
+      expect(consegna_staff_name).toBeNull()
       return row
     })).toEqual(defaultRows)
     expect(privileged.updates).toEqual([])

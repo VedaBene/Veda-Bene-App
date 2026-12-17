@@ -142,6 +142,7 @@ test('real photo lifecycle: decoder, retry, eight-photo limit, gallery, role den
     await expect(dialog).toBeVisible()
     await expect.poll(() => dialog.locator('img').evaluate(image => (image as HTMLImageElement).naturalWidth > 0)).toBe(true)
     await dialog.getByRole('button', { name: 'Chiudi' }).click()
+    await expect(page.getByText('Consegna da completare')).toBeVisible()
 
     for (const role of ['consegna', 'cliente']) {
       const viewerContext = await browser.newContext({ baseURL })
@@ -150,6 +151,10 @@ test('real photo lifecycle: decoder, retry, eight-photo limit, gallery, role den
       await viewerPage.goto(`/service-orders/${fixture.photoOrderId}`)
       await expect(viewerPage.locator('#foto-pulizia img')).toHaveCount(10)
       await expect(viewerPage.getByRole('button', { name: 'Elimina foto' })).toHaveCount(0)
+      if (role === 'consegna') {
+        await viewerPage.getByRole('button', { name: 'Completa consegna' }).click()
+        await expect(viewerPage.getByText('Completato', { exact: true })).toBeVisible()
+      }
       await viewerContext.close()
     }
 

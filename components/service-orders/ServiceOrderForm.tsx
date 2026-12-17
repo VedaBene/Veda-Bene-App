@@ -37,6 +37,7 @@ import { isUrgentCleaningWindow } from './display'
 import { CleaningPhotoUploader } from './CleaningPhotoUploader'
 import { useCleaningPhotoWorkflow } from './useCleaningPhotoWorkflow'
 import { useServiceOrderDateRefresh } from './useServiceOrderDateRefresh'
+import { ConsegnaControl } from './ConsegnaControl'
 import { toRomeIsoString, toRomeLocalInputValue } from '@/lib/timezone'
 
 export function ServiceOrderForm({
@@ -50,6 +51,7 @@ export function ServiceOrderForm({
   clientRomeDate = null,
   cleaningPhotosEnabled = false,
   photoGallery,
+  consegnaWorkflowEnabled = false,
 }: {
   order?: ServiceOrderFormData
   properties: ServiceOrderPropertyOption[]
@@ -61,6 +63,7 @@ export function ServiceOrderForm({
   clientRomeDate?: string | null
   cleaningPhotosEnabled?: boolean
   photoGallery?: ReactNode
+  consegnaWorkflowEnabled?: boolean
 }) {
   useServiceOrderDateRefresh(clientRomeDate, true)
   const [isPending, startTransition] = useTransition()
@@ -82,9 +85,16 @@ export function ServiceOrderForm({
 
   const isCliente = role === 'cliente'
   const isAdminOrSec = ['admin', 'secretaria'].includes(role)
-  const canEdit = isAdminOrSec && !readOnly
-  const canEditExtras = isAdminOrSec && order?.status === 'done'
-  const canOperateTracking = !!order && canOperateCleaningTracking(role, userId, order)
+  const savedSoloConsegna = order?.delivery_workflow === 'solo_consegna'
+  const [soloConsegna, setSoloConsegna] = useState(savedSoloConsegna)
+  const canEdit = isAdminOrSec && !readOnly && (consegnaWorkflowEnabled || !savedSoloConsegna)
+  const canChooseSoloConsegna = canEdit && consegnaWorkflowEnabled
+    && order?.status !== 'done' && !order?.started_at && !order?.completed_at
+    && !order?.consegna_done && (order?.cleaning_cycle ?? 1) === 1
+  const canEditExtras = isAdminOrSec && order?.status === 'done' && !savedSoloConsegna
+  const canOperateTracking = !!order && !savedSoloConsegna
+    && (consegnaWorkflowEnabled || order.delivery_workflow !== 'mixed')
+    && canOperateCleaningTracking(role, userId, order)
 
   const [propertyId, setPropertyId] = useState(order?.property_id ?? '')
   const [cleaningStaffIds, setCleaningStaffIds] = useState<string[]>(order?.cleaning_staff_ids ?? [])
@@ -150,11 +160,16 @@ export function ServiceOrderForm({
       setError('Immobile obbligatorio')
       return
     }
+    if (soloConsegna && (!consegnaStaffId || !cleaningDate)) {
+      setError('Solo Consegna richiede una data e un addetto alla consegna.')
+      return
+    }
 
     const fd = new FormData()
     fd.set('property_id', propertyId)
+    if (consegnaWorkflowEnabled) fd.set('solo_consegna', String(soloConsegna))
     if (!isCliente) {
-      cleaningStaffIds.forEach(id => fd.append('cleaning_staff_ids', id))
+      if (!soloConsegna) cleaningStaffIds.forEach(id => fd.append('cleaning_staff_ids', id))
       fd.set('consegna_staff_id', consegnaStaffId)
     }
     fd.set('cleaning_date', cleaningDate)
@@ -168,10 +183,12 @@ export function ServiceOrderForm({
     fd.set('bathrooms', bathrooms)
     fd.set('bidets', bidets)
     fd.set('cribs', cribs)
-    fd.set('cleaning_notes', cleaningNotes)
-    fd.set('extra_services_description', extraDesc)
-    fd.set('extra_services_price', extraPrice)
-    fd.set('pricing_mode', pricingMode)
+    if (!soloConsegna) {
+      fd.set('cleaning_notes', cleaningNotes)
+      fd.set('extra_services_description', extraDesc)
+      fd.set('extra_services_price', extraPrice)
+      fd.set('pricing_mode', pricingMode)
+    }
 
     startTransition(async () => {
       const result = order ? await updateServiceOrder(order.id, fd) : await createServiceOrder(fd)
@@ -258,16 +275,19 @@ export function ServiceOrderForm({
         <ServiceOrderStatusControls
           status={order.status}
           isUrgent={order.is_urgent}
-          canEdit={canEdit}
+          canEdit={canEdit && !savedSoloConsegna && (consegnaWorkflowEnabled || order.delivery_workflow !== 'mixed')}
           isUpdating={isUpdatingStatus}
           onReopen={handleReopen}
         />
       )}
 
+      {order && <ConsegnaControl key={`consegna-detail-${order.id}`} order={order} role={role} userId={userId} enabled={consegnaWorkflowEnabled} />}
+
       {order && canOperateTracking && (
         <TimeTrackingPanel
           status={order.status}
           startedAt={order.started_at}
+          completedAt={order.completed_at}
           workedMinutes={order.worked_minutes}
           completionNotes={order.completion_notes}
           onOpenStart={() => setShowStartModal(true)}
@@ -339,6 +359,8 @@ export function ServiceOrderForm({
         canEdit={canEdit}
         isCliente={isCliente}
         lastCleaning={lastCleaning}
+        soloConsegna={soloConsegna}
+        onSoloConsegnaChange={canChooseSoloConsegna ? setSoloConsegna : undefined}
       />
 
       <VisitDetailsSection
@@ -352,6 +374,7 @@ export function ServiceOrderForm({
         onCheckinAtChange={setCheckinAt}
         canEdit={canEdit}
         urgencyWarning={urgencyWarning}
+        soloConsegna={soloConsegna}
       />
 
       <OccupancySection
@@ -363,7 +386,7 @@ export function ServiceOrderForm({
         setters={{ realGuests: setRealGuests, doubleBeds: setDoubleBeds, singleBeds: setSingleBeds, sofaBeds: setSofaBeds, armchairBeds: setArmchairBeds, bathrooms: () => {}, bidets: setBidets, cribs: setCribs }}
       />
 
-      {(canEdit || (order && order.cleaning_notes)) && (
+      {!soloConsegna && (canEdit || order?.cleaning_notes) && (
         <CleaningNotesSection
           isOpen={open.obsLimpeza}
           onToggle={() => toggle('obsLimpeza')}
@@ -373,7 +396,7 @@ export function ServiceOrderForm({
         />
       )}
 
-      {isAdminOrSec && (
+      {isAdminOrSec && !soloConsegna && (
         <ServiceOrderExtrasSection
           isOpen={open.extras}
           onToggle={() => toggle('extras')}

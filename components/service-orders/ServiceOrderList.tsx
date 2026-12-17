@@ -41,6 +41,7 @@ export function ServiceOrderList({
   operationalVisibility,
   romeDate,
   cleaningPhotosEnabled = false,
+  consegnaWorkflowEnabled = false,
 }: {
   active: ServiceOrderListItem[]
   done: ServiceOrderListItem[]
@@ -60,6 +61,7 @@ export function ServiceOrderList({
   operationalVisibility: OperationalServiceOrderVisibility | null
   romeDate: string
   cleaningPhotosEnabled?: boolean
+  consegnaWorkflowEnabled?: boolean
 }) {
   const router = useRouter()
   const pathname = usePathname()
@@ -330,7 +332,9 @@ export function ServiceOrderList({
             role={role}
             emptyText=""
             userId={userId}
+            onStart={setStartModalOrder}
             onFinish={setFinishModalOrder}
+            consegnaWorkflowEnabled={consegnaWorkflowEnabled}
           />
         </Card>
       )}
@@ -348,6 +352,7 @@ export function ServiceOrderList({
           emptyText={operationalVisibility ? 'Nessun O.L. assegnato fino a oggi.' : 'Nessun O.L. aperto.'}
           userId={userId}
           onStart={setStartModalOrder}
+          consegnaWorkflowEnabled={consegnaWorkflowEnabled}
         />
       </Card>
 
@@ -363,6 +368,7 @@ export function ServiceOrderList({
           role={role}
           emptyText="Nessun O.L. completato."
           userId={userId}
+          consegnaWorkflowEnabled={consegnaWorkflowEnabled}
         />
         {hasFilter && (
           <Pagination

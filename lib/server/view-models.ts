@@ -135,6 +135,10 @@ export function toServiceOrderListItem(order: RawServiceOrderList, role: Role): 
     worked_minutes: role === 'cliente' ? null : (order.worked_minutes ?? null),
     pricing_mode: order.pricing_mode,
     cleaning_notes: order.cleaning_notes ?? null,
+    ...(role !== 'cliente' && {
+      delivery_workflow: order.delivery_workflow,
+      consegna_done: order.consegna_done,
+    }),
   }
 }
 
@@ -174,6 +178,11 @@ export function toServiceOrderFormData(
     worked_minutes: order.worked_minutes ?? null,
     pricing_mode: order.pricing_mode,
     cleaning_notes: order.cleaning_notes ?? null,
+    cleaning_cycle: order.cleaning_cycle,
+    ...(role !== 'cliente' && {
+      delivery_workflow: order.delivery_workflow,
+      consegna_done: order.consegna_done,
+    }),
   }
 
   if (role === 'admin' || role === 'secretaria') {

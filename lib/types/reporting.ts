@@ -25,8 +25,10 @@ export type ReceivablePendingReason =
   | 'missing_total_price'
   | 'invalid_financial_data'
 
+export type ReceivableSectionMode = PricingMode | 'solo_consegna'
+
 type ReceivableOrderBase = {
-  section: PricingMode
+  section: ReceivableSectionMode
   orderId: string
   orderNumber: number
   cleaningDate: string
@@ -45,6 +47,8 @@ type ReceivableOrderBase = {
   // Included only when the CSV route requests notes.
   cleaningNotes?: string | null
   completionNotes?: string | null
+  cleaningStaffNames?: string[]
+  consegnaStaffName?: string | null
   extraDescription: string | null
 }
 
@@ -68,7 +72,7 @@ export type ReceivableOrderRow = ReceivableOrderBase & (
 )
 
 export type ReceivableSection = {
-  mode: PricingMode
+  mode: ReceivableSectionMode
   rows: ReceivableOrderRow[]
   orderCount: number
   completeOrderCount: number
@@ -87,6 +91,7 @@ export type ReceivableReport = {
   standard: ReceivableSection
   ripasso: ReceivableSection
   outLongStay: ReceivableSection
+  soloConsegna?: ReceivableSection
   orderCount: number
   completeOrderCount: number
   pendingCount: number

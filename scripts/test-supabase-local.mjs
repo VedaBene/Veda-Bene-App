@@ -147,6 +147,9 @@ async function prepareDisposableProject() {
   const clientVisibilityMigrationFile = '20261216161458_restrict_client_service_order_visibility.sql'
   const clientVisibilityMigrationPath = join(migrationsDir, clientVisibilityMigrationFile)
   const clientVisibilityMigrationSql = await readFile(clientVisibilityMigrationPath, 'utf8')
+  const consegnaMigrationFile = '20261217003610_service_order_consegna_workflow.sql'
+  const consegnaMigrationPath = join(migrationsDir, consegnaMigrationFile)
+  const consegnaMigrationSql = await readFile(consegnaMigrationPath, 'utf8')
 
   // Hold back migrations that are tested against before/after data snapshots.
   for (const [migrationPath, migrationFile] of [
@@ -157,6 +160,7 @@ async function prepareDisposableProject() {
     [atomicPropertyWriteMigrationPath, atomicPropertyWriteMigrationFile],
     [checkinIndexMigrationPath, checkinIndexMigrationFile],
     [clientVisibilityMigrationPath, clientVisibilityMigrationFile],
+    [consegnaMigrationPath, consegnaMigrationFile],
   ]) {
     await rename(migrationPath, join(temporaryRoot, `${migrationFile}.pending`))
   }
@@ -168,6 +172,7 @@ async function prepareDisposableProject() {
     atomicPropertyWriteMigrationSql,
     checkinIndexMigrationSql,
     clientVisibilityMigrationSql,
+    consegnaMigrationSql,
     confidentialityMigrationFile,
     confidentialityMigrationSql,
     guardMigrationFile,
@@ -446,13 +451,29 @@ $atomic_prop_invariants$;
   )
 }
 
-function runServiceOrderReadMigrationsSmoke(workdir, projectId, checkinIndexSql, clientVisibilitySql) {
+function runServiceOrderReadMigrationsSmoke(workdir, projectId, checkinIndexSql, clientVisibilitySql, consegnaSql) {
   localDatabaseUrlFromStatus(workdir)
   const snapshotSql = String.raw`
+INSERT INTO public.owners (id, name)
+VALUES ('b1000000-0000-4000-8000-000000000001', 'Synthetic migration owner');
+INSERT INTO public.properties (id, name, client_type, owner_id, zone)
+VALUES ('b1000000-0000-4000-8000-000000000002', 'Synthetic migration property', 'particular',
+  'b1000000-0000-4000-8000-000000000001', 'Other areas');
+INSERT INTO auth.users (id, email)
+VALUES ('b1000000-0000-4000-8000-000000000003', 'migration-test@example.invalid');
+INSERT INTO public.service_orders (id, property_id, started_at, completed_at, status, total_price, consegna_staff_id)
+VALUES ('b1000000-0000-4000-8000-000000000004', 'b1000000-0000-4000-8000-000000000002',
+  '2026-11-30T20:00:00Z', '2026-11-30T21:30:00Z', 'done', 123.45, 'b1000000-0000-4000-8000-000000000003');
+INSERT INTO public.service_order_cleaning_staff (service_order_id, profile_id)
+VALUES ('b1000000-0000-4000-8000-000000000004', 'b1000000-0000-4000-8000-000000000003');
+
 CREATE TEMP VIEW service_order_read_data AS
 SELECT 'service_orders' AS object_name, count(*) AS row_count,
        count(DISTINCT id) AS distinct_keys,
-       md5(coalesce(string_agg(md5(to_jsonb(so)::text), '' ORDER BY id), '')) AS content_hash
+       md5(coalesce(string_agg(md5((to_jsonb(so) - ARRAY[
+         'delivery_workflow', 'consegna_done', 'consegna_completed_at', 'consegna_completed_by',
+         'closed_at', 'consegna_staff_name', 'cleaning_staff_names'
+       ])::text), '' ORDER BY id), '')) AS content_hash
 FROM public.service_orders AS so
 UNION ALL
 SELECT 'service_order_cleaning_staff', count(*), count(DISTINCT (service_order_id, profile_id)),
@@ -493,10 +514,11 @@ END;
 $service_order_read_invariants$;
 `
   executeSqlTextInContainer(
-    'Apply check-in index and client visibility migrations and compare data fingerprints after each',
+    'Apply check-in, client visibility and Consegna migrations and compare data fingerprints after each',
     `supabase_db_${projectId}`,
     'postgres',
-    [snapshotSql, checkinIndexSql, indexInvariantSql, dataInvariantSql, clientVisibilitySql, dataInvariantSql].join('\n'),
+    [snapshotSql, checkinIndexSql, indexInvariantSql, dataInvariantSql, clientVisibilitySql, dataInvariantSql,
+      consegnaSql, dataInvariantSql].join('\n'),
   )
 }
 
@@ -726,6 +748,7 @@ async function main() {
     atomicPropertyWriteMigrationSql,
     checkinIndexMigrationSql,
     clientVisibilityMigrationSql,
+    consegnaMigrationSql,
     confidentialityMigrationFile,
     confidentialityMigrationSql,
     guardMigrationFile,
@@ -780,7 +803,9 @@ async function main() {
       atomicPropertyWriteMigrationFile,
       atomicPropertyWriteMigrationSql,
     )
-    runServiceOrderReadMigrationsSmoke(workdir, projectId, checkinIndexMigrationSql, clientVisibilityMigrationSql)
+    runServiceOrderReadMigrationsSmoke(
+      workdir, projectId, checkinIndexMigrationSql, clientVisibilityMigrationSql, consegnaMigrationSql,
+    )
 
     executeCli('Run role × table × operation × column pgTAP matrix', [
       '--workdir', workdir,

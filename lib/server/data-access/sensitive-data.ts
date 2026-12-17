@@ -10,7 +10,7 @@ import {
   pageSizeSchema,
   receivableStatementFiltersSchema,
 } from '@/lib/server/validation/contracts'
-import { romeDateRangeToUtcInterval } from '@/lib/utils/date-rome'
+import { getRomeDateOnly, romeDateRangeToUtcInterval } from '@/lib/utils/date-rome'
 import type { Role } from '@/lib/types/database'
 import type {
   EmployeeFormData,
@@ -27,6 +27,7 @@ import type {
 
 const ALL_ROLES: Role[] = ['admin', 'secretaria', 'limpeza', 'consegna', 'cliente']
 const MAX_ID_BATCH = 1000
+const CLEANING_RECORDED = 'and(status.eq.done,delivery_workflow.is.null),and(status.eq.done,delivery_workflow.eq.legacy),delivery_workflow.in.(cleaning,mixed)'
 // PostgreSQL's uuid type accepts historical values without RFC version bits.
 // Database results are canonicalized with hyphens, so validate that stable
 // representation without rejecting rows that already exist in the baseline.
@@ -58,6 +59,41 @@ async function authorizeBeforePrivilege(roles: Role[]) {
     privilegedClient: createPrivilegedClient(),
     viewer,
   }
+}
+
+export async function transitionAuthorizedServiceOrderActivity(
+  orderId: string,
+  activity: 'consegna' | 'finish_cleaning' | 'reopen',
+  cycle: number,
+  notes?: string,
+) {
+  const { viewer, privilegedClient } = await authorizeBeforePrivilege(['admin', 'secretaria', 'limpeza', 'consegna'])
+  return privilegedClient.rpc('transition_service_order_activity', {
+    p_id: postgresUuidSchema.parse(orderId),
+    p_actor_id: viewer.userId,
+    p_activity: activity,
+    p_cycle: cycle,
+    p_notes: notes || undefined,
+  })
+}
+
+export async function loadAuthorizedConsegnaCompletion(orderId: string): Promise<string | undefined> {
+  const { viewer } = await getCurrentViewer()
+  if (viewer.role === 'cliente') return undefined
+  const { data, error } = await createPrivilegedClient()
+    .from('service_orders')
+    .select('consegna_completed_at, cleaning_date, consegna_staff_id, cleaning_staff:service_order_cleaning_staff(profile_id)')
+    .eq('id', postgresUuidSchema.parse(orderId))
+    .maybeSingle()
+  if (error) throw new Error('Não foi possível consultar a confirmação de entrega.', { cause: error })
+  if (!data?.consegna_completed_at) return undefined
+
+  if (viewer.role === 'admin' || viewer.role === 'secretaria') return data.consegna_completed_at
+  if (data.cleaning_date && data.cleaning_date <= getRomeDateOnly() && (
+    data.consegna_staff_id === viewer.userId
+    || data.cleaning_staff?.some((assignment: { profile_id: string }) => assignment.profile_id === viewer.userId)
+  )) return data.consegna_completed_at
+  return undefined
 }
 
 const idBatchSchema = z.array(postgresUuidSchema).max(MAX_ID_BATCH)
@@ -429,7 +465,7 @@ export async function loadPayableFinancialSource(
   let query = privilegedClient
     .from('service_orders')
     .select(`id, order_number, completed_at, cleaning_staff:profiles!service_order_cleaning_staff(id), ${propertySelect}`)
-    .eq('status', 'done')
+    .or(CLEANING_RECORDED)
     .gte('completed_at', startUtc)
     .lt('completed_at', nextDayUtc)
   if (includePropertyName) query = query.order('completed_at', { ascending: true })
@@ -481,6 +517,9 @@ export type ReceivableOrderSource = {
   cribs: number
   cleaning_notes?: string | null
   completion_notes?: string | null
+  delivery_workflow?: string | null
+  cleaning_staff_names?: string[]
+  consegna_staff_name?: string | null
   extra_services_description: string | null
   extra_services_price: number | null
   consegna_fee: number | null
@@ -518,6 +557,7 @@ const receivableOrderRowSchema = z.object({
   order_number: z.number(),
   cleaning_date: z.string().nullable(),
   pricing_mode: z.enum(['standard', 'ripasso', 'out_long_stay']).nullable(),
+  delivery_workflow: z.string().nullable().optional(),
   real_guests: z.number().nullable(),
   double_beds: z.number().nullable(),
   single_beds: z.number().nullable(),
@@ -536,11 +576,20 @@ const receivableOrderRowSchema = z.object({
 })
 
 const RECEIVABLE_SELECT = `
-  id, order_number, cleaning_date, pricing_mode, real_guests,
+  id, order_number, cleaning_date, pricing_mode, delivery_workflow, real_guests,
   double_beds, single_beds, sofa_beds, bathrooms, bidets, cribs,
   extra_services_description, extra_services_price, consegna_fee, total_price,
   property:properties(id, name, client_type, base_price, agency:agencies(id, name), owner:owners(id, name))
 `
+const RECEIVABLE_AUDIT_SELECT = `
+  cleaning_notes, completion_notes, cleaning_staff_names, consegna_staff_name,
+  cleaning_staff:profiles!service_order_cleaning_staff(full_name),
+  legacy_cleaning_staff:profiles!cleaning_staff_id(full_name),
+  consegna_staff:profiles!consegna_staff_id(full_name)
+`
+
+const staffNameSchema = z.object({ full_name: z.string() })
+const staffNameRelationSchema = z.union([staffNameSchema, z.array(staffNameSchema)]).nullish()
 
 export async function loadReceivableFinancialSource(
   filters: ReceivableStatementFilters,
@@ -549,12 +598,17 @@ export async function loadReceivableFinancialSource(
   const parsed = receivableStatementFiltersSchema.parse(filters)
   const { privilegedClient } = await authorizeBeforePrivilege(['admin'])
   const select: string = options.includeNotes
-    ? `cleaning_notes, completion_notes, ${RECEIVABLE_SELECT}`
+    ? `${RECEIVABLE_AUDIT_SELECT}, ${RECEIVABLE_SELECT}`
     : RECEIVABLE_SELECT
   const noteSchema = z.string().nullable()
   const rowSchema = receivableOrderRowSchema.extend({
     cleaning_notes: options.includeNotes ? noteSchema : noteSchema.optional(),
     completion_notes: options.includeNotes ? noteSchema : noteSchema.optional(),
+    cleaning_staff_names: z.array(z.string()).nullish(),
+    consegna_staff_name: noteSchema.optional(),
+    cleaning_staff: z.array(staffNameSchema).nullish(),
+    legacy_cleaning_staff: staffNameRelationSchema,
+    consegna_staff: staffNameRelationSchema,
   })
   const rows: ReceivableOrderSource[] = []
 
@@ -575,12 +629,15 @@ export async function loadReceivableFinancialSource(
       const rawProperty = firstRelation(row.property)
       const rawAgency = rawProperty ? firstRelation(rawProperty.agency) : null
       const rawOwner = rawProperty ? firstRelation(rawProperty.owner) : null
+      const activeCleaners = row.cleaning_staff?.map(staff => staff.full_name) ?? []
+      const legacyCleaner = firstRelation(row.legacy_cleaning_staff ?? null)?.full_name
 
       return {
         id: row.id,
         order_number: row.order_number,
         cleaning_date: row.cleaning_date ?? null,
         pricing_mode: row.pricing_mode ?? null,
+        delivery_workflow: row.delivery_workflow ?? null,
         real_guests: row.real_guests ?? null,
         double_beds: row.double_beds ?? 0,
         single_beds: row.single_beds ?? 0,
@@ -588,9 +645,12 @@ export async function loadReceivableFinancialSource(
         bathrooms: row.bathrooms ?? 0,
         bidets: row.bidets ?? 0,
         cribs: row.cribs ?? 0,
-        ...(options.includeNotes
-          ? { cleaning_notes: row.cleaning_notes ?? null, completion_notes: row.completion_notes ?? null }
-          : {}),
+        ...(options.includeNotes ? {
+          cleaning_notes: row.cleaning_notes ?? null,
+          completion_notes: row.completion_notes ?? null,
+          cleaning_staff_names: row.cleaning_staff_names ?? (activeCleaners.length ? activeCleaners : legacyCleaner ? [legacyCleaner] : []),
+          consegna_staff_name: row.consegna_staff_name ?? firstRelation(row.consegna_staff ?? null)?.full_name ?? null,
+        } : {}),
         extra_services_description: row.extra_services_description ?? null,
         extra_services_price: row.extra_services_price ?? null,
         consegna_fee: row.consegna_fee ?? null,
@@ -639,21 +699,23 @@ export async function loadDashboardFinancialSource(
 
   const monthInterval = romeDateRangeToUtcInterval(parsed.monthStart, parsed.today)
   const threeMonthsInterval = romeDateRangeToUtcInterval(parsed.threeMonthsAgoStart, parsed.today)
+  const closureIn = ({ startUtc, nextDayUtc }: typeof monthInterval) =>
+    `and(closed_at.gte.${startUtc},closed_at.lt.${nextDayUtc}),and(closed_at.is.null,completed_at.gte.${startUtc},completed_at.lt.${nextDayUtc})`
 
   const [properties, hours, revenue, topMonth, topYear, recentOrders] = await Promise.allSettled([
     privilegedClient.from('service_orders').select('property_id').eq('status', 'done')
-      .gte('completed_at', monthInterval.startUtc).lt('completed_at', monthInterval.nextDayUtc),
+      .or(closureIn(monthInterval)),
     privilegedClient.from('service_orders').select('worked_minutes, property:properties(avg_cleaning_hours)')
-      .eq('status', 'done').gte('completed_at', monthInterval.startUtc).lt('completed_at', monthInterval.nextDayUtc),
+      .or(CLEANING_RECORDED).gte('completed_at', monthInterval.startUtc).lt('completed_at', monthInterval.nextDayUtc),
     privilegedClient.from('service_orders').select('total_price').eq('status', 'done')
-      .gte('completed_at', monthInterval.startUtc).lt('completed_at', monthInterval.nextDayUtc),
+      .or(closureIn(monthInterval)),
     privilegedClient.from('service_orders').select('property_id, property:properties(id, name)')
       .eq('status', 'done').gte('cleaning_date', parsed.monthStart).lte('cleaning_date', parsed.today),
     privilegedClient.from('service_orders').select('property_id, property:properties(id, name)')
       .eq('status', 'done').gte('cleaning_date', parsed.yearStart).lte('cleaning_date', parsed.today),
     privilegedClient.from('service_orders')
-      .select('completed_at, total_price, cleaning_staff:profiles!service_order_cleaning_staff(id), worked_minutes, property:properties(avg_cleaning_hours)')
-      .eq('status', 'done').gte('completed_at', threeMonthsInterval.startUtc).lt('completed_at', threeMonthsInterval.nextDayUtc),
+      .select('status, delivery_workflow, closed_at, completed_at, total_price, cleaning_staff:profiles!service_order_cleaning_staff(id), worked_minutes, property:properties(avg_cleaning_hours)')
+      .or(`and(status.eq.done,or(${closureIn(threeMonthsInterval)})),and(or(${CLEANING_RECORDED}),completed_at.gte.${threeMonthsInterval.startUtc},completed_at.lt.${threeMonthsInterval.nextDayUtc})`),
   ])
 
   const recentValue = recentOrders.status === 'fulfilled'

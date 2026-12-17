@@ -6,12 +6,12 @@ import { exportReceivablePDF } from '@/lib/utils/export-pdf'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { AlertTriangle, Download, FileText, Filter, Receipt } from 'lucide-react'
-import type { PricingMode } from '@/lib/types/database'
 import type {
   ClientOption,
   ReceivableOrderRow,
   ReceivableReport,
   ReceivableSection,
+  ReceivableSectionMode,
 } from '@/lib/types/reporting'
 
 const moneyFormatter = new Intl.NumberFormat('it-IT', {
@@ -41,7 +41,7 @@ const CLIENT_TYPE_OPTIONS: { value: ClientTypeFilter; label: string }[] = [
   { value: 'particular', label: 'Particular' },
 ]
 
-const SECTION_STYLE: Record<PricingMode, { title: string; badge: string; header: string }> = {
+const SECTION_STYLE: Record<ReceivableSectionMode, { title: string; badge: string; header: string }> = {
   standard: {
     title: '1. Standard',
     badge: 'bg-teal-50 text-teal-700 border-teal-200',
@@ -56,6 +56,11 @@ const SECTION_STYLE: Record<PricingMode, { title: string; badge: string; header:
     title: '3. Out Long Stay',
     badge: 'bg-violet-50 text-violet-700 border-violet-200',
     header: 'border-l-violet-500',
+  },
+  solo_consegna: {
+    title: '4. Solo Consegna',
+    badge: 'bg-amber-50 text-amber-900 border-amber-200',
+    header: 'border-l-amber-400',
   },
 }
 
@@ -334,7 +339,7 @@ export function ReceivableStatement({
 
   const clientOptions = clientType === 'rental' ? agencies : clientType === 'particular' ? owners : []
   const clientLabel = clientType === 'rental' ? 'Agência' : clientType === 'particular' ? 'Proprietário' : null
-  const pendingRows = [report.standard, report.ripasso, report.outLongStay]
+  const pendingRows = [report.standard, report.ripasso, report.outLongStay, ...(report.soloConsegna ? [report.soloConsegna] : [])]
     .flatMap(section => section.rows)
     .filter(row => row.financialStatus === 'pending')
   const pendingProperties = [...new Set(pendingRows.map(row => row.propertyName))]
@@ -449,6 +454,7 @@ export function ReceivableStatement({
       <ReceivableSectionBlock section={report.standard} />
       <ReceivableSectionBlock section={report.ripasso} />
       <ReceivableSectionBlock section={report.outLongStay} />
+      {report.soloConsegna && <ReceivableSectionBlock section={report.soloConsegna} />}
 
       <div className="flex items-center justify-between rounded-xl bg-primary px-5 py-4 text-primary-foreground shadow-card">
         <span className="font-semibold">{report.pendingCount > 0 ? 'Total parcial do período' : 'Total geral do período'}</span>

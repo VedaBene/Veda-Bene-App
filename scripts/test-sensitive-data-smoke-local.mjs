@@ -437,6 +437,74 @@ async function createSyntheticFixtures({ apiUrl, secretKey }) {
   }
 }
 
+async function createConsegnaFixtures(localStatus, fixture) {
+  const client = createClient(localStatus.apiUrl, localStatus.secretKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  })
+  const { data: property, error: propertyError } = await client.from('properties')
+    .select('owner_id').eq('id', fixture.propertyId).single()
+  requireSuccess(propertyError, 'Find the synthetic owner for Consegna')
+  const soloProperty = 'Consegna fixture senza prezzo'
+  const { error: soloPropertyError } = await client.from('properties').insert({
+    name: soloProperty, client_type: 'particular', owner_id: property.owner_id,
+    zone: 'Other areas', avg_cleaning_hours: 9,
+  })
+  requireSuccess(soloPropertyError, 'Create unpriced synthetic Consegna property')
+
+  const cleaningId = fixture.users.get('limpeza').id
+  const deliveryId = fixture.users.get('consegna').id
+  const { data, error } = await client.from('service_orders').insert([
+    { status: 'open', consegna_staff_id: deliveryId, cleaning_date: fixture.today, property_id: fixture.propertyId, pricing_mode: 'out_long_stay', total_price: null },
+    { status: 'open', consegna_staff_id: cleaningId, cleaning_date: fixture.today, property_id: fixture.propertyId, pricing_mode: 'standard', total_price: 93 },
+  ]).select('id, order_number, consegna_staff_id')
+  requireSuccess(error, 'Create mixed Consegna fixtures')
+  const mixed = data.find(order => order.consegna_staff_id === deliveryId)
+  const samePerson = data.find(order => order.consegna_staff_id === cleaningId)
+  const links = await client.from('service_order_cleaning_staff').insert(
+    [mixed, samePerson].map(order => ({ service_order_id: order.id, profile_id: cleaningId })),
+  )
+  requireSuccess(links.error, 'Assign cleaning to mixed Consegna fixtures')
+  return { mixed, samePerson, soloProperty }
+}
+
+async function verifyConcurrentConsegna(localStatus, fixture) {
+  const client = createClient(localStatus.apiUrl, localStatus.secretKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  })
+  const cleaningId = fixture.users.get('limpeza').id
+  const deliveryId = fixture.users.get('consegna').id
+  const { data: order, error } = await client.from('service_orders').insert({
+    status: 'in_progress', cleaning_date: fixture.today, property_id: fixture.propertyId,
+    consegna_staff_id: deliveryId, total_price: 71, started_at: new Date(Date.now() - 35 * 60 * 1000).toISOString(),
+  }).select('id').single()
+  requireSuccess(error, 'Create concurrent Consegna fixture')
+  const linked = await client.from('service_order_cleaning_staff').insert({ service_order_id: order.id, profile_id: cleaningId })
+  requireSuccess(linked.error, 'Assign concurrent Consegna fixture')
+  const transition = (activity, actorId) => client.rpc('transition_service_order_activity', {
+    p_id: order.id, p_actor_id: actorId, p_activity: activity, p_cycle: 1,
+  })
+  const results = await Promise.all([transition('finish_cleaning', cleaningId), transition('consegna', deliveryId)])
+  for (const result of results) requireSuccess(result.error, 'Record concurrent Consegna activities')
+
+  const read = () => client.from('service_orders')
+    .select('status, completed_at, consegna_completed_at, consegna_completed_by, closed_at, worked_minutes, total_price')
+    .eq('id', order.id).single()
+  const first = await read()
+  requireSuccess(first.error, 'Read concurrent Consegna outcome')
+  const record = first.data
+  if (record.status !== 'done' || record.worked_minutes !== 35 || record.total_price !== 71
+    || record.consegna_completed_by !== deliveryId || !record.completed_at || !record.consegna_completed_at
+    || Date.parse(record.closed_at) !== Math.max(Date.parse(record.completed_at), Date.parse(record.consegna_completed_at))) {
+    throw new Error('Concurrent activities did not produce a single consistent order closure.')
+  }
+  const retry = await transition('consegna', deliveryId)
+  requireSuccess(retry.error, 'Retry the completed Consegna')
+  const second = await read()
+  requireSuccess(second.error, 'Read the Consegna retry outcome')
+  if (JSON.stringify(first.data) !== JSON.stringify(second.data)) throw new Error('Retry changed recorded activities.')
+  process.stdout.write('[Consegna E2E] Concurrent completion and retry preserved both timestamps and the original price.\n')
+}
+
 function requirePermissionDenied(error, label) {
   if (!error || error.code !== '42501') {
     throw new Error(`${label}: expected PostgreSQL 42501.`)
@@ -805,7 +873,7 @@ async function smokeRole(role, user, today) {
   process.stdout.write(`[Sensitive smoke] ${role}: PASS\n`)
 }
 
-async function runCriticalE2E(fixture, localStatus) {
+async function runCriticalE2E(fixture, localStatus, consegna) {
   process.stdout.write('\n[Critical E2E] Run Playwright against the isolated application\n')
   const fixturePayload = {
     boundaryEndProperty: e2eMarkers.boundaryEndProperty,
@@ -826,6 +894,7 @@ async function runCriticalE2E(fixture, localStatus) {
     photoProperty: e2eMarkers.photoProperty,
     today: fixture.today,
     unassignedOrderId: fixture.unassignedOrderId,
+    consegna,
     users: Object.fromEntries(
       [...fixture.users].map(([role, user]) => [role, { email: user.email, password: user.password }]),
     ),
@@ -945,7 +1014,7 @@ async function main() {
       '--workdir', workdir, 'migration', 'list', '--local',
     ])
     const migrationOutput = `${migrationList.stdout ?? ''}${migrationList.stderr ?? ''}`
-    for (const expectedVersion of ['20260818031745', '20260819030134']) {
+    for (const expectedVersion of ['20260818031745', '20260819030134', '20261217003610']) {
       if (!migrationOutput.includes(expectedVersion)) {
         throw new Error(`Local migration history omitted ${expectedVersion}.`)
       }
@@ -979,8 +1048,14 @@ async function main() {
       await smokeRole(role, fixture.users.get(role), fixture.today)
     }
     if (runBrowserE2E) {
-      await runCriticalE2E(fixture, localStatus)
+      const consegna = await createConsegnaFixtures(localStatus, fixture)
+      executeCli('Enable Consegna only on the disposable test database', [
+        '--workdir', workdir, 'db', 'query', '--local',
+        'UPDATE private.service_order_consegna_settings SET enabled = true WHERE singleton',
+      ])
+      await runCriticalE2E(fixture, localStatus, consegna)
       await verifyCriticalE2EEffects(localStatus, fixture)
+      await verifyConcurrentConsegna(localStatus, fixture)
     }
     process.stdout.write('\nSensitive-data authenticated smoke passed for all five roles.\n')
   } catch (error) {

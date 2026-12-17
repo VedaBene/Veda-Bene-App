@@ -11,6 +11,7 @@ import type {
   ReceivableOrderRow,
   ReceivableReport,
   ReceivableSection,
+  ReceivableSectionMode,
 } from '@/lib/types/reporting'
 import type { PricingMode } from '@/lib/types/database'
 
@@ -59,10 +60,11 @@ function toRow(
   const property = order.property
   if (!property || !matchesFilters(property, filters)) return null
 
+  const section = order.delivery_workflow === 'solo_consegna' ? 'solo_consegna' : order.pricing_mode
   if (!order.cleaning_date) {
     throw new Error(`Data de limpeza ausente na O.S. #${order.order_number}`)
   }
-  if (!isPricingMode(order.pricing_mode)) {
+  if (section !== 'solo_consegna' && !isPricingMode(section)) {
     throw new Error(`Modalidade de preço inválida na O.S. #${order.order_number}`)
   }
 
@@ -74,13 +76,13 @@ function toRow(
     ? CONSEGNA_FEE
     : normalizeMoney(order.consegna_fee)
 
-  const currentBasePrice = property.base_price == null
+  const currentBasePrice = section === 'solo_consegna' || property.base_price == null
     ? null
     : normalizeMoney(property.base_price)
   const extraDescription = order.extra_services_description?.trim() || null
 
   const baseRow = {
-    section: order.pricing_mode,
+    section: section as ReceivableSectionMode,
     orderId: order.id,
     orderNumber: order.order_number,
     cleaningDate: order.cleaning_date,
@@ -97,7 +99,12 @@ function toRow(
     },
     currentBasePrice,
     ...(includeNotes
-      ? { cleaningNotes: order.cleaning_notes ?? null, completionNotes: order.completion_notes ?? null }
+      ? {
+          cleaningNotes: order.cleaning_notes ?? null,
+          completionNotes: order.completion_notes ?? null,
+          cleaningStaffNames: section === 'solo_consegna' ? [] : order.cleaning_staff_names,
+          consegnaStaffName: order.consegna_staff_name,
+        }
       : {}),
     extraDescription,
   }
@@ -106,7 +113,7 @@ function toRow(
     return {
       ...baseRow,
       financialStatus: 'pending',
-      pendingReason: order.pricing_mode !== 'out_long_stay' && property.base_price == null
+      pendingReason: section !== 'out_long_stay' && section !== 'solo_consegna' && property.base_price == null
         ? 'missing_property_base_price'
         : 'missing_total_price',
       consideredAmount: null,
@@ -172,7 +179,7 @@ function sortRows(rows: ReceivableOrderRow[]): ReceivableOrderRow[] {
 }
 
 function buildSection(
-  mode: PricingMode,
+  mode: ReceivableSectionMode,
   allRows: ReceivableOrderRow[],
 ): ReceivableSection {
   const rows = sortRows(allRows.filter(row => row.section === mode))
@@ -214,10 +221,10 @@ export async function getReceivableReport(
   const standard = buildSection('standard', rows)
   const ripasso = buildSection('ripasso', rows)
   const outLongStay = buildSection('out_long_stay', rows)
-  const orderCount = standard.orderCount + ripasso.orderCount + outLongStay.orderCount
-  const completeOrderCount = (
-    standard.completeOrderCount + ripasso.completeOrderCount + outLongStay.completeOrderCount
-  )
+  const soloConsegna = buildSection('solo_consegna', rows)
+  const sections = [standard, ripasso, outLongStay, soloConsegna]
+  const orderCount = sections.reduce((sum, section) => sum + section.orderCount, 0)
+  const completeOrderCount = sections.reduce((sum, section) => sum + section.completeOrderCount, 0)
 
   return {
     period: {
@@ -227,11 +234,10 @@ export async function getReceivableReport(
     standard,
     ripasso,
     outLongStay,
+    ...(soloConsegna.orderCount > 0 && { soloConsegna }),
     orderCount,
     completeOrderCount,
     pendingCount: orderCount - completeOrderCount,
-    grandTotal: roundMoney(
-      standard.sectionTotal + ripasso.sectionTotal + outLongStay.sectionTotal,
-    ),
+    grandTotal: roundMoney(sections.reduce((sum, section) => sum + section.sectionTotal, 0)),
   }
 }

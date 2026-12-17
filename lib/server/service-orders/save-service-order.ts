@@ -3,7 +3,7 @@ import 'server-only'
 import { getAuthorizedClient } from '@/lib/server/authz'
 import { loadAuthorizedPropertyPricingContext } from '@/lib/server/data-access/sensitive-data'
 import { handleDatabaseError } from '@/lib/server/errors'
-import { calculateTotalPrice, loadOrderPricingContext } from '@/lib/server/pricing'
+import { calculateTotalPrice, CONSEGNA_FEE, loadOrderPricingContext } from '@/lib/server/pricing'
 import type { PricingMode } from '@/lib/types/database'
 
 export type SaveServiceOrderInput = {
@@ -27,6 +27,7 @@ export type SaveServiceOrderInput = {
   extra_services_description?: string | null
   extra_services_price?: number | null
   pricing_mode?: PricingMode
+  solo_consegna?: boolean
 }
 
 export type SaveServiceOrderResult =
@@ -41,7 +42,9 @@ export async function saveServiceOrder(
   const pricingMode = input.pricing_mode ?? 'standard'
   let total_price: number | null = null
 
-  if (input.id) {
+  if (input.solo_consegna) {
+    total_price = CONSEGNA_FEE
+  } else if (input.id) {
     const ctx = await loadOrderPricingContext(input.id, input.property_id)
     if (ctx?.property) {
       total_price = calculateTotalPrice(
@@ -69,7 +72,7 @@ export async function saveServiceOrder(
     }
   }
 
-  const { data, error } = await supabase.rpc('save_service_order_atomic', {
+  const legacyInput = {
     p_order_id: input.id ?? undefined,
     p_property_id: input.property_id,
     p_cleaning_staff_ids: input.cleaning_staff_ids ?? [],
@@ -91,7 +94,15 @@ export async function saveServiceOrder(
     p_extra_services_price: input.extra_services_price ?? 0,
     p_pricing_mode: pricingMode,
     p_total_price: total_price ?? undefined,
-  })
+  }
+  const { solo_consegna, cleaning_staff_ids, ...fields } = input
+  const { data, error } = solo_consegna === undefined
+    ? await supabase.rpc('save_service_order_atomic', legacyInput)
+    : await supabase.rpc('save_service_order_with_consegna', {
+        p_order: { ...fields, total_price },
+        p_cleaning_staff_ids: cleaning_staff_ids,
+        p_solo: solo_consegna,
+      })
 
   if (error) {
     return { success: false, error: handleDatabaseError('service-orders', 'save_service_order_atomic', error) }

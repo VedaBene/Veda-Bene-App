@@ -84,7 +84,7 @@ describe('receivable CSV formatter', () => {
     const csv = formatReceivableCSV(report)
     const [header] = csv.split('\n', 1)
 
-    expect(header).toBe('Sezione,Data,Numero OS,Cliente,Immobile,Status Preço,Motivo Pendência,PX,M,S,DL,WC,BI,CUL,Prezzo base attuale,Valore considerato,Note sulla pulizia,Note di completamento,Descrizione servizio extra,Valore servizio extra,Consegna,Totale OS')
+    expect(header).toBe('Sezione,Data,Numero OS,Cliente,Immobile,Responsável pela limpeza,Responsável pela CONSEGNA,Status Preço,Motivo Pendência,PX,M,S,DL,WC,BI,CUL,Prezzo base attuale,Valore considerato,Note sulla pulizia,Note di completamento,Descrizione servizio extra,Valore servizio extra,Consegna,Totale OS')
     expect(csv).toContain('Standard,2026-05-10,1,Rental')
     expect(csv).toContain('CALCULADO,,4,2,0,1,2,1,0')
     expect(csv).toContain(',110,123,')
@@ -123,7 +123,7 @@ describe('receivable CSV formatter', () => {
     }
 
     const csv = formatReceivableCSV(pendingReport)
-    expect(csv).toContain('Standard,2026-05-12,2,Particular Owner,Apartment Roma,PENDENTE,Preço base do imóvel ausente')
+    expect(csv).toContain('Standard,2026-05-12,2,Particular Owner,Apartment Roma,,,PENDENTE,Preço base do imóvel ausente')
   })
 
   it('escapes multiline descriptions and neutralizes spreadsheet formulas', () => {
@@ -150,8 +150,8 @@ describe('receivable CSV formatter', () => {
     })
     const records = csv.split('\n').map(line => line.split(','))
 
-    expect(records.every(cells => cells.length === 22)).toBe(true)
-    expect(records.slice(1).map(cells => [cells[0], ...cells.slice(16, 19)])).toEqual([
+    expect(records.every(cells => cells.length === 24)).toBe(true)
+    expect(records.slice(1).map(cells => [cells[0], ...cells.slice(18, 21)])).toEqual([
       ['Standard', 'Attenzione', 'Finito', 'Asciugamani'],
       ['Standard', 'Da controllare', 'Segnalato', 'Asciugamani'],
       ['Standard', '', '', 'Asciugamani'],
@@ -159,6 +159,21 @@ describe('receivable CSV formatter', () => {
       ['Ripasso', 'Ripasso', 'OK', 'Asciugamani'],
       ['Out Long Stay', 'Long stay', 'OK', 'Asciugamani'],
     ])
+  })
+
+  it('keeps cleaning names together and writes a distinct Solo Consegna row', () => {
+    const base = { ...report.standard.rows[0], propertyName: 'Campo', cleaningNotes: null, extraDescription: null }
+    const csv = formatReceivableCSV({
+      ...report,
+      standard: { ...report.standard, rows: [{ ...base, cleaningStaffNames: ['Tainá', 'Érica'], consegnaStaffName: 'Pedro' }] },
+      soloConsegna: {
+        ...report.standard, mode: 'solo_consegna',
+        rows: [{ ...base, orderNumber: 2, section: 'solo_consegna', consideredAmount: 0, extraAmount: 0, totalPrice: 10, consegnaStaffName: 'Pedro' }],
+      },
+    })
+    expect(csv).toContain('Campo,Tainá; Érica,Pedro,CALCULADO')
+    expect(csv).toContain('Solo Consegna,2026-05-10,2,Rental,Campo,,Pedro,CALCULADO')
+    expect(csv.split('\n').find(line => line.startsWith('Solo Consegna'))).toMatch(/,0,10,10$/)
   })
 
   it('preserves accents, commas, quotes, line breaks and long notes without shifting extra values', () => {
