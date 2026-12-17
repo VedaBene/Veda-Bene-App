@@ -23,7 +23,7 @@ export default async function ServiceOrderDetailPage({
 
   const { id } = parsedParams.data
   const { supabase, viewer } = await getCurrentViewer()
-  const clientRomeDate = viewer.role === 'cliente' ? getRomeDateOnly() : null
+  const romeDate = getRomeDateOnly()
   const [order, { properties, staff }, consegnaWorkflowEnabled] = await Promise.all([
     getServiceOrderDetail(supabase, viewer, id),
     getServiceOrderFormOptions(supabase, viewer),
@@ -51,7 +51,7 @@ export default async function ServiceOrderDetailPage({
         userId={viewer.userId}
         deleteAction={['admin', 'secretaria'].includes(viewer.role) ? deleteServiceOrder.bind(null, id) : undefined}
         readOnly={!canEdit}
-        clientRomeDate={order.status === 'open' ? clientRomeDate : null}
+        romeDate={romeDate}
         cleaningPhotosEnabled={cleaningPhotosEnabled}
         consegnaWorkflowEnabled={consegnaWorkflowEnabled}
         photoGallery={showPhotoGallery ? (

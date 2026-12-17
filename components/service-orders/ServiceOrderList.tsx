@@ -332,6 +332,7 @@ export function ServiceOrderList({
             role={role}
             emptyText=""
             userId={userId}
+            romeDate={romeDate}
             onStart={setStartModalOrder}
             onFinish={setFinishModalOrder}
             consegnaWorkflowEnabled={consegnaWorkflowEnabled}
@@ -351,6 +352,7 @@ export function ServiceOrderList({
           role={role}
           emptyText={operationalVisibility ? 'Nessun O.L. assegnato fino a oggi.' : 'Nessun O.L. aperto.'}
           userId={userId}
+          romeDate={romeDate}
           onStart={setStartModalOrder}
           consegnaWorkflowEnabled={consegnaWorkflowEnabled}
         />
@@ -368,6 +370,7 @@ export function ServiceOrderList({
           role={role}
           emptyText="Nessun O.L. completato."
           userId={userId}
+          romeDate={romeDate}
           consegnaWorkflowEnabled={consegnaWorkflowEnabled}
         />
         {hasFilter && (

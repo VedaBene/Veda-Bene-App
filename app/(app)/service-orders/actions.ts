@@ -9,6 +9,7 @@ import { saveServiceOrder } from '@/lib/server/service-orders/save-service-order
 import { captureQueryError, withLogging } from '@/lib/server/logger'
 import { handleDatabaseError } from '@/lib/server/errors'
 import { validateCleaningTrackingTransition } from '@/lib/service-order-tracking'
+import { isOperationalStaffRole } from '@/lib/service-order-visibility'
 import { isCleaningPhotosEnabled, isConsegnaWorkflowEnabled } from '@/lib/server/features'
 import { transitionAuthorizedServiceOrderActivity } from '@/lib/server/data-access/sensitive-data'
 import { getRomeDateOnly } from '@/lib/utils/date-rome'
@@ -347,14 +348,15 @@ async function completeConsegnaImpl(id: string) {
   const result = uuidSchema.safeParse(id)
   if (!result.success) return { success: false as const, error: validationMessage(result.error) }
 
-  const { supabase, userId } = await getAuthorizedClient(['limpeza', 'consegna'])
-  const { data: order, error: loadError } = await supabase
+  const { supabase, role, userId } = await getAuthorizedClient(['admin', 'secretaria', 'limpeza', 'consegna'])
+  const query = supabase
     .from('service_orders')
     .select('cleaning_cycle')
     .eq('id', result.data)
-    .eq('consegna_staff_id', userId)
+    .not('consegna_staff_id', 'is', null)
     .lte('cleaning_date', getRomeDateOnly())
-    .maybeSingle()
+  if (isOperationalStaffRole(role)) query.eq('consegna_staff_id', userId)
+  const { data: order, error: loadError } = await query.maybeSingle()
   if (loadError) return { success: false as const, error: handleDatabaseError('service-orders', 'consegna:load', loadError) }
   if (!order) return { success: false as const, error: 'Consegna non assegnata o non disponibile.' }
 

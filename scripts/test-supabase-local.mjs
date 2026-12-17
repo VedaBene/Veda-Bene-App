@@ -150,6 +150,9 @@ async function prepareDisposableProject() {
   const consegnaMigrationFile = '20261217003610_service_order_consegna_workflow.sql'
   const consegnaMigrationPath = join(migrationsDir, consegnaMigrationFile)
   const consegnaMigrationSql = await readFile(consegnaMigrationPath, 'utf8')
+  const consegnaOfficeMigrationFile = '20261217023010_service_order_consegna_office_completion.sql'
+  const consegnaOfficeMigrationPath = join(migrationsDir, consegnaOfficeMigrationFile)
+  const consegnaOfficeMigrationSql = await readFile(consegnaOfficeMigrationPath, 'utf8')
 
   // Hold back migrations that are tested against before/after data snapshots.
   for (const [migrationPath, migrationFile] of [
@@ -161,6 +164,7 @@ async function prepareDisposableProject() {
     [checkinIndexMigrationPath, checkinIndexMigrationFile],
     [clientVisibilityMigrationPath, clientVisibilityMigrationFile],
     [consegnaMigrationPath, consegnaMigrationFile],
+    [consegnaOfficeMigrationPath, consegnaOfficeMigrationFile],
   ]) {
     await rename(migrationPath, join(temporaryRoot, `${migrationFile}.pending`))
   }
@@ -173,6 +177,7 @@ async function prepareDisposableProject() {
     checkinIndexMigrationSql,
     clientVisibilityMigrationSql,
     consegnaMigrationSql,
+    consegnaOfficeMigrationSql,
     confidentialityMigrationFile,
     confidentialityMigrationSql,
     guardMigrationFile,
@@ -451,7 +456,7 @@ $atomic_prop_invariants$;
   )
 }
 
-function runServiceOrderReadMigrationsSmoke(workdir, projectId, checkinIndexSql, clientVisibilitySql, consegnaSql) {
+function runServiceOrderReadMigrationsSmoke(workdir, projectId, checkinIndexSql, clientVisibilitySql, consegnaSql, consegnaOfficeSql) {
   localDatabaseUrlFromStatus(workdir)
   const snapshotSql = String.raw`
 INSERT INTO public.owners (id, name)
@@ -513,12 +518,30 @@ BEGIN
 END;
 $service_order_read_invariants$;
 `
+  const consegnaOfficeSnapshotSql = String.raw`
+CREATE TEMP TABLE consegna_orders_before AS
+SELECT id, to_jsonb(so) AS order_data FROM public.service_orders AS so;
+`
+  const consegnaOfficeInvariantSql = String.raw`
+DO $consegna_office_invariants$
+BEGIN
+  IF EXISTS (
+    SELECT id, to_jsonb(so) FROM public.service_orders AS so
+    EXCEPT
+    SELECT id, order_data FROM pg_temp.consegna_orders_before
+  ) OR public.is_service_order_consegna_enabled() IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'The Consegna office migration changed order data or the activation setting';
+  END IF;
+END;
+$consegna_office_invariants$;
+`
   executeSqlTextInContainer(
     'Apply check-in, client visibility and Consegna migrations and compare data fingerprints after each',
     `supabase_db_${projectId}`,
     'postgres',
     [snapshotSql, checkinIndexSql, indexInvariantSql, dataInvariantSql, clientVisibilitySql, dataInvariantSql,
-      consegnaSql, dataInvariantSql].join('\n'),
+      consegnaSql, dataInvariantSql, consegnaOfficeSnapshotSql, consegnaOfficeSql,
+      dataInvariantSql, consegnaOfficeInvariantSql].join('\n'),
   )
 }
 
@@ -749,6 +772,7 @@ async function main() {
     checkinIndexMigrationSql,
     clientVisibilityMigrationSql,
     consegnaMigrationSql,
+    consegnaOfficeMigrationSql,
     confidentialityMigrationFile,
     confidentialityMigrationSql,
     guardMigrationFile,
@@ -805,6 +829,7 @@ async function main() {
     )
     runServiceOrderReadMigrationsSmoke(
       workdir, projectId, checkinIndexMigrationSql, clientVisibilityMigrationSql, consegnaMigrationSql,
+      consegnaOfficeMigrationSql,
     )
 
     executeCli('Run role × table × operation × column pgTAP matrix', [

@@ -85,6 +85,7 @@ export function ServiceOrderListTable({
   role,
   emptyText,
   userId,
+  romeDate,
   onStart,
   onFinish,
   consegnaWorkflowEnabled = false,
@@ -93,6 +94,7 @@ export function ServiceOrderListTable({
   role: Role
   emptyText: string
   userId?: string
+  romeDate: string
   onStart?: (o: ServiceOrderListItem) => void
   onFinish?: (o: ServiceOrderListItem) => void
   consegnaWorkflowEnabled?: boolean
@@ -215,7 +217,16 @@ export function ServiceOrderListTable({
 
               {(showConsegna || (trackingAction && (onStart || onFinish))) && (
                 <div className="mt-3 space-y-2 border-t border-border/50 pt-3">
-                  {showConsegna && <ConsegnaControl key={`consegna-mobile-${os.id}`} order={os} role={role} userId={userId} enabled={consegnaWorkflowEnabled} />}
+                  {showConsegna && (
+                    <ConsegnaControl
+                      key={`consegna-mobile-${os.id}`}
+                      order={os}
+                      role={role}
+                      userId={userId}
+                      enabled={consegnaWorkflowEnabled}
+                      romeDate={romeDate}
+                    />
+                  )}
                   <TrackingActions key={`tracking-actions-mobile-${os.id}-${os.status}-${trackingAction ?? 'none'}`} order={os} canOperate={canOperate} onStart={onStart} onFinish={onFinish} />
                 </div>
               )}
@@ -295,7 +306,14 @@ export function ServiceOrderListTable({
                   </td>
                   <td className="px-3 py-3 text-right">
                     <div className="flex items-center justify-end gap-2">
-                      <ConsegnaControl key={`consegna-desktop-${os.id}`} order={os} role={role} userId={userId} enabled={consegnaWorkflowEnabled} />
+                      <ConsegnaControl
+                        key={`consegna-desktop-${os.id}`}
+                        order={os}
+                        role={role}
+                        userId={userId}
+                        enabled={consegnaWorkflowEnabled}
+                        romeDate={romeDate}
+                      />
                       {canOperate && <TrackingActions key={`tracking-actions-desktop-${os.id}-${os.status}-${trackingAction ?? 'none'}`} order={os} canOperate={canOperate} onStart={onStart} onFinish={onFinish} compact />}
                       <Link href={`/service-orders/${os.id}`} className="text-xs font-medium text-accent hover:text-accent/80 transition-colors">
                         Vedi

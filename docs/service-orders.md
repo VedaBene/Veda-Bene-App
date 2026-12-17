@@ -93,9 +93,12 @@ apenas por possuir uma janela de limpeza menor.
   programada e um responsável pela entrega. Na conclusão, essa ordem entra
   no **A Receber** pelo valor fixo de € 10,00.
 - Em ordens mistas, as duas atividades são confirmadas separadamente, inclusive
-  se forem atribuídas à mesma pessoa. **Completa consegna** pertence ao
-  responsável pela entrega. Quando só faltar essa atividade, a tela destaca
-  **Consegna da completare**.
+  se forem atribuídas à mesma pessoa. O responsável pela entrega, a secretária
+  e o administrador podem usar **Completa consegna**. Quando só faltar a
+  entrega, o botão ou o aviso **Consegna da completare** aparece em amarelo.
+- Quando a secretária ou o administrador confirma a entrega, a O.S. registra
+  a conta que confirmou e identifica o funcionário designado como responsável
+  pela CONSEGNA no CSV.
 - O encerramento geral registra `closed_at`. O horário exato da entrega fica
   disponível na aplicação para administrador, secretária e responsáveis
   vinculados à ordem. O CSV administrativo do **A Receber** inclui os nomes da

@@ -44,7 +44,7 @@ async function confirmCleaning(page: Page, action: 'Avvia Pulizia' | 'Completa P
   await expect(page.getByRole('heading', { name: action, exact: true })).toHaveCount(0)
 }
 
-test('secretary creates Solo Consegna and the assignee closes it for ten euros', async ({ browser }) => {
+test('secretary creates Solo Consegna and the administrator closes it for ten euros', async ({ browser }) => {
   const office = await signIn(browser, 'secretaria')
   const delivery = await signIn(browser, 'consegna')
   const admin = await signIn(browser, 'admin')
@@ -67,8 +67,12 @@ test('secretary creates Solo Consegna and the assignee closes it for ten euros',
     await expect(row).toHaveCount(1)
     await expect(row.getByRole('button', { name: 'Avvia' })).toHaveCount(0)
     const href = (await row.getByRole('link', { name: 'Vedi' }).getAttribute('href'))!
-    await row.getByRole('button', { name: 'Completa consegna' }).click()
-    await expect(row.getByText('Completato', { exact: true })).toBeVisible()
+    await expect(row.getByRole('button', { name: 'Completa consegna' })).toBeVisible()
+
+    await admin.page.goto('/service-orders')
+    const adminRow = admin.page.getByRole('row').filter({ hasText: fixture.consegna.soloProperty })
+    await adminRow.getByRole('button', { name: 'Completa consegna' }).click()
+    await expect(adminRow.getByText('Completato', { exact: true })).toBeVisible()
     await delivery.page.goto(href)
     await expect(delivery.page.locator('time[datetime]')).toBeVisible()
 
@@ -88,7 +92,7 @@ test('secretary creates Solo Consegna and the assignee closes it for ten euros',
   }
 })
 
-test('mixed order exposes yellow pending state, keeps cleaning payable and protects the delivery timestamp', async ({ browser }) => {
+test('the secretary closes a mixed order with yellow pending state, protected timestamp and existing CSV attribution', async ({ browser }) => {
   const order = fixture.consegna.mixed
   const path = `/service-orders/${order.id}`
   const cleaner = await signIn(browser, 'limpeza')
@@ -101,27 +105,28 @@ test('mixed order exposes yellow pending state, keeps cleaning payable and prote
     await confirmCleaning(cleaner.page, 'Avvia Pulizia')
     await confirmCleaning(cleaner.page, 'Completa Pulizia')
     await expect(cleaner.page.getByText('Consegna da completare')).toBeVisible()
+    await expect(cleaner.page.getByRole('button', { name: 'Completa consegna' })).toHaveCount(0)
     await expect(cleaner.page.getByText('Tempo totale:', { exact: false })).toBeVisible()
     await expect(cleaner.page.getByRole('button', { name: 'Completa Pulizia' })).toHaveCount(0)
     await expect(cleaner.page.getByText('In corso da')).toHaveCount(0)
     await office.page.goto(path)
-    const pending = office.page.getByText('Consegna da completare')
+    const pending = office.page.getByRole('button', { name: 'Completa consegna' })
     await expect(pending).toBeVisible()
     await expect(pending).toHaveClass(/bg-warning-bg/)
-    expect(findOrderInCsv(await fetchCSV(admin.page, 'payable'), order.order_number)).toBeDefined()
+    const payableBefore = findOrderInCsv(await fetchCSV(admin.page, 'payable'), order.order_number)
+    expect(payableBefore).toBeDefined()
     expect(findOrderInCsv(await fetchCSV(admin.page, 'receivable'), order.order_number)).toBeUndefined()
 
     await delivery.page.goto(path)
     await expect(delivery.page.getByRole('button', { name: 'Avvia Pulizia' })).toHaveCount(0)
-    const confirm = delivery.page.getByRole('button', { name: 'Completa consegna' })
-    await expect(confirm).toHaveClass(/bg-warning-bg/)
-    await confirm.click()
-    const confirmationTime = delivery.page.locator('time[datetime]')
+    await expect(delivery.page.getByRole('button', { name: 'Completa consegna' })).toHaveClass(/bg-warning-bg/)
+    await pending.click()
+    const confirmationTime = office.page.locator('time[datetime]')
     await expect(confirmationTime).toBeVisible()
     const timestamp = await confirmationTime.getAttribute('datetime')
     expect(timestamp).toBeTruthy()
 
-    for (const viewer of [office, cleaner, admin]) {
+    for (const viewer of [delivery, cleaner, admin]) {
       await viewer.page.goto(path)
       await expect(viewer.page.locator('time[datetime]')).toHaveAttribute('datetime', timestamp!)
     }
@@ -132,6 +137,8 @@ test('mixed order exposes yellow pending state, keeps cleaning payable and prote
     expect(await response.text()).not.toContain(timestamp)
     const paid = findOrderInCsv(await fetchCSV(admin.page, 'receivable'), order.order_number)
     expect(paid).toMatch(/^Out Long Stay,.*CALCULADO,/)
+    expect(paid).toContain(',Sensitive Smoke limpeza,Sensitive Smoke consegna,CALCULADO,')
+    expect(findOrderInCsv(await fetchCSV(admin.page, 'payable'), order.order_number)).toBe(payableBefore)
   } finally {
     await Promise.all([cleaner.context.close(), delivery.context.close(), office.context.close(), admin.context.close(), customer.context.close()])
   }

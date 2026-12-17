@@ -48,7 +48,7 @@ export function ServiceOrderForm({
   userId,
   deleteAction,
   readOnly = false,
-  clientRomeDate = null,
+  romeDate = null,
   cleaningPhotosEnabled = false,
   photoGallery,
   consegnaWorkflowEnabled = false,
@@ -60,12 +60,12 @@ export function ServiceOrderForm({
   userId?: string
   deleteAction?: () => Promise<{ success: false; error: string } | void>
   readOnly?: boolean
-  clientRomeDate?: string | null
+  romeDate?: string | null
   cleaningPhotosEnabled?: boolean
   photoGallery?: ReactNode
   consegnaWorkflowEnabled?: boolean
 }) {
-  useServiceOrderDateRefresh(clientRomeDate, true)
+  useServiceOrderDateRefresh(role === 'cliente' && order?.status === 'open' ? romeDate : null, true)
   const [isPending, startTransition] = useTransition()
   const [isDeleting, setIsDeleting] = useState(false)
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false)
@@ -281,7 +281,16 @@ export function ServiceOrderForm({
         />
       )}
 
-      {order && <ConsegnaControl key={`consegna-detail-${order.id}`} order={order} role={role} userId={userId} enabled={consegnaWorkflowEnabled} />}
+      {order && (
+        <ConsegnaControl
+          key={`consegna-detail-${order.id}`}
+          order={order}
+          role={role}
+          userId={userId}
+          enabled={consegnaWorkflowEnabled}
+          romeDate={romeDate}
+        />
+      )}
 
       {order && canOperateTracking && (
         <TimeTrackingPanel

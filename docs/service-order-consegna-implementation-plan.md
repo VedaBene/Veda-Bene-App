@@ -101,3 +101,40 @@ aplicação com os endereços locais e habilita a CONSEGNA somente nessa instân
 - **Concorrência e fotos.** Duas confirmações simultâneas encerraram a O.S. uma vez. Repetir a confirmação preservou os horários, a duração e o preço. A galeria continuou funcionando no fluxo misto e a verificação do armazenamento confirmou as variantes esperadas.
 
 O ensaio usou dados fictícios. A instância do Docker e o servidor da aplicação eram locais, e a simulação de smartphone usou o viewport do navegador.
+
+## Confirmação administrativa da CONSEGNA
+
+A secretária e o administrador também podem usar **Completa consegna** nas
+ordens elegíveis a partir da data programada em Roma. O registro técnico da
+confirmação identifica a conta autenticada e o instante. A atribuição da O.S.
+e o nome exportado no CSV identificam o funcionário designado.
+
+A migração `20261217023010` usa `CREATE OR REPLACE FUNCTION` na função de
+transição existente, com a mesma assinatura e acesso pelo serviço interno. O
+SQL exige a versão esperada da função e confere suas permissões antes de
+atualizá-la. A transação contém somente a atualização da função e suas checagens.
+Espera-se um bloqueio curto na atualização do catálogo, com 5 segundos de
+limite de espera e 30 segundos por comando. O schema expandido aceita tanto a
+versão `883f2d4` quanto a versão com a confirmação administrativa.
+[SQL da migração](../supabase/migrations/20261217023010_service_order_consegna_office_completion.sql)
+
+O ensaio local mede contagens, unicidade e impressões digitais das ordens e
+atribuições, compara os registros completos e verifica a configuração do fluxo.
+Os testes cobrem os perfis autorizados, tentativa fora da data programada,
+confirmação repetida, precedência da limpeza, acesso ao horário e exportação do
+CSV com o nome do responsável e os valores esperados.
+
+A homologação local passou em 291 verificações pgTAP e nos nove cenários de
+navegador. A secretária concluiu uma ordem mista com o destaque amarelo, e o
+administrador concluiu uma ordem Solo Consegna de € 10,00. O CSV dos dois
+cenários identificou o funcionário designado para a entrega.
+
+Para uma publicação, o responsável pelo projeto revisa a comparação com o
+schema real, a simulação, o ensaio representativo e o backup conforme a
+política de produção. Com autorização específica, aplicar a migração antes
+de publicar a aplicação. Conferir as mesmas invariantes após a execução e
+acompanhar erros de conclusão e os recebíveis. Para conter uma regressão,
+reimplantar `883f2d4`, cuja ação de confirmação exige o responsável pela
+entrega. Se necessário, restaurar a regra anterior da função com uma migração
+progressiva que preserve ordens e confirmações já registradas.
+[Política de segurança dos dados em produção](production-data-safety.md)

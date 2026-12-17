@@ -17,14 +17,16 @@ VALUES
   ('a1000000-0000-4000-8000-000000000001', 'office@consegna.example.invalid'),
   ('a1000000-0000-4000-8000-000000000002', 'cleaning@consegna.example.invalid'),
   ('a1000000-0000-4000-8000-000000000003', 'delivery@consegna.example.invalid'),
-  ('a1000000-0000-4000-8000-000000000004', 'other@consegna.example.invalid');
+  ('a1000000-0000-4000-8000-000000000004', 'other@consegna.example.invalid'),
+  ('a1000000-0000-4000-8000-000000000005', 'admin@consegna.example.invalid');
 
 UPDATE public.profiles AS profile SET full_name = fixture.name, role = fixture.role
 FROM (VALUES
   ('a1000000-0000-4000-8000-000000000001'::uuid, 'Ufficio', 'secretaria'),
   ('a1000000-0000-4000-8000-000000000002'::uuid, 'Tainá Test', 'limpeza'),
   ('a1000000-0000-4000-8000-000000000003'::uuid, 'Pietro Test', 'consegna'),
-  ('a1000000-0000-4000-8000-000000000004'::uuid, 'Altro Test', 'limpeza')
+  ('a1000000-0000-4000-8000-000000000004'::uuid, 'Altro Test', 'limpeza'),
+  ('a1000000-0000-4000-8000-000000000005'::uuid, 'Admin Test', 'admin')
 ) AS fixture(id, name, role) WHERE profile.id = fixture.id;
 
 INSERT INTO public.owners (id, name) VALUES ('a2000000-0000-4000-8000-000000000001', 'Proprietario');
@@ -71,6 +73,9 @@ SELECT throws_ok($$SELECT closed_at FROM public.service_orders$$,
    '42501', NULL, 'The closure timestamp cannot reveal the delivery time');
 
 SELECT pg_temp.as_profile('a1000000-0000-4000-8000-000000000001', 'secretaria');
+SELECT throws_ok($$SELECT public.transition_service_order_activity(
+  'a4000000-0000-4000-8000-000000000001', 'a1000000-0000-4000-8000-000000000001', 'consegna', 1)$$,
+  '42501', NULL, 'Office completion still requires the authorized server action');
 SELECT throws_ok($$UPDATE public.service_orders SET status = 'done', completed_at = now()
   WHERE id = 'a4000000-0000-4000-8000-000000000001'$$,
   '42501', NULL, 'An ordinary client update cannot bypass a pending delivery');
@@ -85,6 +90,11 @@ SELECT lives_ok($$SELECT public.save_service_order_with_consegna(
 RESET ROLE;
 
 SET LOCAL ROLE service_role;
+UPDATE public.service_orders SET cleaning_date = timezone('Europe/Rome', now())::date + 1
+WHERE id = 'a4000000-0000-4000-8000-000000000003';
+SELECT throws_ok($$SELECT public.transition_service_order_activity(
+  'a4000000-0000-4000-8000-000000000003', 'a1000000-0000-4000-8000-000000000005', 'consegna', 1)$$,
+  '42501', NULL, 'The administrator cannot confirm delivery before the scheduled date');
 SELECT public.transition_service_order_activity(
    'a4000000-0000-4000-8000-000000000001', 'a1000000-0000-4000-8000-000000000002', 'finish_cleaning', 1);
 SELECT results_eq($$SELECT status, worked_minutes, closed_at IS NULL, cleaning_staff_names
@@ -95,18 +105,20 @@ SELECT throws_ok($$SELECT public.transition_service_order_activity(
   'a4000000-0000-4000-8000-000000000001', 'a1000000-0000-4000-8000-000000000004', 'consegna', 1)$$,
   '42501', NULL, 'A different employee cannot complete the delivery');
 SELECT public.transition_service_order_activity(
-  'a4000000-0000-4000-8000-000000000001', 'a1000000-0000-4000-8000-000000000003', 'consegna', 1);
+  'a4000000-0000-4000-8000-000000000001', 'a1000000-0000-4000-8000-000000000001', 'consegna', 1);
 CREATE TEMP TABLE first_consegna_confirmation AS
-  SELECT consegna_completed_at, completed_at, worked_minutes, closed_at, total_price
+  SELECT consegna_completed_at, completed_at, worked_minutes, closed_at, total_price, consegna_completed_by
   FROM public.service_orders WHERE id = 'a4000000-0000-4000-8000-000000000001';
 SELECT public.transition_service_order_activity(
   'a4000000-0000-4000-8000-000000000001', 'a1000000-0000-4000-8000-000000000003', 'consegna', 1);
-SELECT results_eq($$SELECT consegna_completed_at, completed_at, worked_minutes, closed_at, total_price
+SELECT results_eq($$SELECT consegna_completed_at, completed_at, worked_minutes, closed_at, total_price, consegna_completed_by
   FROM public.service_orders WHERE id = 'a4000000-0000-4000-8000-000000000001'$$,
-  $$TABLE first_consegna_confirmation$$, 'Retries preserve both activity timestamps, duration, closure and price');
-SELECT results_eq($$SELECT status, closed_at = consegna_completed_at, consegna_staff_name
+  $$TABLE first_consegna_confirmation$$, 'Retries preserve the first confirmer, timestamps, duration, closure and price');
+SELECT results_eq($$SELECT status, closed_at = consegna_completed_at, consegna_staff_id, consegna_staff_name, consegna_completed_by
   FROM public.service_orders WHERE id = 'a4000000-0000-4000-8000-000000000001'$$,
-  $$VALUES ('done'::text, true, 'Pietro Test'::text)$$, 'Delivery last closes the mixed order and saves the name');
+  $$VALUES ('done'::text, true, 'a1000000-0000-4000-8000-000000000003'::uuid, 'Pietro Test'::text,
+    'a1000000-0000-4000-8000-000000000001'::uuid)$$,
+  'The secretary closes the mixed order while the delivery assignment and name identify the employee');
 
 SELECT public.transition_service_order_activity(
   'a4000000-0000-4000-8000-000000000004', 'a1000000-0000-4000-8000-000000000002', 'consegna', 1);
@@ -121,12 +133,14 @@ SELECT results_eq($$SELECT status, worked_minutes, closed_at = completed_at
 
 SELECT public.transition_service_order_activity(
   (SELECT id FROM public.service_orders WHERE delivery_workflow = 'solo_consegna'),
-  'a1000000-0000-4000-8000-000000000003', 'consegna', 1);
+  'a1000000-0000-4000-8000-000000000005', 'consegna', 1);
 SELECT results_eq($$SELECT status, total_price::numeric, extra_services_price::numeric,
-    started_at IS NULL, completed_at IS NULL, worked_minutes IS NULL, closed_at = consegna_completed_at
+    started_at IS NULL, completed_at IS NULL, worked_minutes IS NULL, closed_at = consegna_completed_at,
+    consegna_staff_name, consegna_completed_by
   FROM public.service_orders WHERE delivery_workflow = 'solo_consegna'$$,
-  $$VALUES ('done'::text, 10::numeric, 0::numeric, true, true, true, true)$$,
-  'Solo Consegna closes for exactly ten euros with no cleaning record');
+  $$VALUES ('done'::text, 10::numeric, 0::numeric, true, true, true, true, 'Pietro Test'::text,
+    'a1000000-0000-4000-8000-000000000005'::uuid)$$,
+  'The administrator closes Solo Consegna for ten euros and preserves the delivery employee name');
 
 SELECT public.transition_service_order_activity(
   'a4000000-0000-4000-8000-000000000001', 'a1000000-0000-4000-8000-000000000001', 'reopen', 1);

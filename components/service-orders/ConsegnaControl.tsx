@@ -8,10 +8,11 @@ import { canCompleteConsegna, getConsegnaStatus } from '@/lib/service-order-cons
 import type { OSStatus, Role } from '@/lib/types/database'
 import { formatDateTime } from './display'
 
-export function ConsegnaControl({ order, role, userId, enabled }: {
+export function ConsegnaControl({ order, role, userId, enabled, romeDate }: {
   order: {
     id: string
     status: OSStatus
+    cleaning_date?: string | null
     delivery_workflow?: string | null
     consegna_staff_id?: string | null
     consegna_done?: boolean
@@ -21,13 +22,14 @@ export function ConsegnaControl({ order, role, userId, enabled }: {
   role: Role
   userId?: string
   enabled: boolean
+  romeDate: string | null
 }) {
   const [pending, startTransition] = useTransition()
   const [error, setError] = useState<string | null>(null)
   const status = getConsegnaStatus(order, enabled)
   if (role === 'cliente' || !status) return null
 
-  if (canCompleteConsegna(role, userId, order, enabled)) {
+  if (canCompleteConsegna(role, userId, order, enabled, romeDate)) {
     return (
       <div>
         <Button
