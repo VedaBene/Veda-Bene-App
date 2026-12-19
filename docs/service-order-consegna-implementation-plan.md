@@ -138,3 +138,32 @@ reimplantar `883f2d4`, cuja ação de confirmação exige o responsável pela
 entrega. Se necessário, restaurar a regra anterior da função com uma migração
 progressiva que preserve ordens e confirmações já registradas.
 [Política de segurança dos dados em produção](production-data-safety.md)
+
+## Tópico 4 em Solo Consegna
+
+A seção **4. Note sulla Pulizia** usa o campo de observações existente também
+em ordens Solo Consegna. A visibilidade segue as permissões atuais da ordem.
+O texto pode aparecer na coluna de notas já existente no CSV do A Receber.
+
+A migração `20261219124212` valida as definições esperadas da restrição e da
+função de salvamento antes de substituir ambas na mesma transação. O SQL
+permite observações em `cleaning_notes` e preserva as demais condições de
+Solo Consegna. A migração atua somente na validação do banco. A
+validação da restrição lê a tabela sob bloqueio exclusivo em uma transação
+curta, com limite de espera de 5 segundos e limite de 30 segundos por comando.
+A versão `d8fb71e` continua compatível. Ao salvar uma ordem Solo Consegna
+existente, o formulário antigo omite a nota e a função preserva seu valor.
+[SQL da migração](../supabase/migrations/20261219124212_allow_solo_consegna_notes.sql)
+
+No Docker, a contagem, a unicidade e o conteúdo das ordens e atribuições de
+teste coincidiram antes e depois da migração. Passaram 296 verificações pgTAP
+e nove cenários de navegador. O teste Solo Consegna confirmou o cadastro e a
+edição da nota, a leitura pelo responsável e o fechamento por € 10,00 com a
+nota na coluna já existente do CSV. Também passaram os 441 testes
+unitários, a análise de lint, a verificação de tipos e a compilação.
+
+Uma publicação requer a revisão, a simulação, o ensaio isolado e as demais
+barreiras da política de produção. Após autorização específica, aplicar a
+migração antes da aplicação, comparar as invariantes e observar o salvamento
+e os recebíveis. Em caso de regressão, reimplantar `d8fb71e` mantendo as notas
+gravadas e o schema expandido. Eventuais correções devem ser progressivas.

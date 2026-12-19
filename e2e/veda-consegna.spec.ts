@@ -44,10 +44,14 @@ async function confirmCleaning(page: Page, action: 'Avvia Pulizia' | 'Completa P
   await expect(page.getByRole('heading', { name: action, exact: true })).toHaveCount(0)
 }
 
-test('secretary creates Solo Consegna and the administrator closes it for ten euros', async ({ browser }) => {
+test('secretary saves Solo Consegna notes and the administrator closes it for ten euros', async ({ browser }) => {
   const office = await signIn(browser, 'secretaria')
   const delivery = await signIn(browser, 'consegna')
   const admin = await signIn(browser, 'admin')
+  const notesTitle = '4. Note sulla Pulizia'
+  const notesPlaceholder = 'Indicazioni del cliente, punti di attenzione, richieste speciali di pulizia…'
+  const originalNote = 'Suonare al citofono'
+  const updatedNote = 'Suonare al citofono della portineria'
   try {
     const before = await dashboardTotals(admin.page)
     await office.page.goto('/service-orders/new')
@@ -59,15 +63,41 @@ test('secretary creates Solo Consegna and the administrator closes it for ten eu
     await office.page.getByLabel('Data Consegna').fill(fixture.today)
     await office.page.getByRole('combobox', { name: 'Responsabile Consegna' })
       .selectOption({ label: 'Sensitive Smoke consegna' })
+    const officeNotesToggle = office.page.getByRole('button', { name: notesTitle, exact: true })
+    await expect(officeNotesToggle).toBeVisible()
+    await officeNotesToggle.click()
+    const officeNotes = office.page.getByPlaceholder(notesPlaceholder)
+    await officeNotes.fill(originalNote)
     await office.page.getByRole('button', { name: 'Crea O.L.' }).click()
     await expect(office.page).toHaveURL(/\/service-orders$/)
 
     await delivery.page.reload()
     const row = delivery.page.getByRole('row').filter({ hasText: fixture.consegna.soloProperty })
     await expect(row).toHaveCount(1)
+    await expect(row).toContainText(originalNote)
     await expect(row.getByRole('button', { name: 'Avvia' })).toHaveCount(0)
     const href = (await row.getByRole('link', { name: 'Vedi' }).getAttribute('href'))!
     await expect(row.getByRole('button', { name: 'Completa consegna' })).toBeVisible()
+
+    await office.page.goto(href)
+    await officeNotesToggle.click()
+    await expect(officeNotes).toHaveValue(originalNote)
+    await officeNotes.clear()
+    await office.page.getByRole('button', { name: 'Salva Modifiche' }).click()
+    await expect(office.page.getByText('O.L. salvato con successo.')).toBeVisible()
+    await office.page.reload()
+    await officeNotesToggle.click()
+    await expect(officeNotes).toHaveValue('')
+    await officeNotes.fill(updatedNote)
+    await office.page.getByRole('button', { name: 'Salva Modifiche' }).click()
+    await expect(office.page.getByText('O.L. salvato con successo.')).toBeVisible()
+
+    await delivery.page.goto(href)
+    const deliveryNotesToggle = delivery.page.getByRole('button', { name: notesTitle, exact: true })
+    const deliveryNotes = delivery.page.getByPlaceholder(notesPlaceholder)
+    await deliveryNotesToggle.click()
+    await expect(deliveryNotes).toHaveValue(updatedNote)
+    await expect(deliveryNotes).toBeDisabled()
 
     await admin.page.goto('/service-orders')
     const adminRow = admin.page.getByRole('row').filter({ hasText: fixture.consegna.soloProperty })
@@ -75,6 +105,8 @@ test('secretary creates Solo Consegna and the administrator closes it for ten eu
     await expect(adminRow.getByText('Completato', { exact: true })).toBeVisible()
     await delivery.page.goto(href)
     await expect(delivery.page.locator('time[datetime]')).toBeVisible()
+    await deliveryNotesToggle.click()
+    await expect(deliveryNotes).toHaveValue(updatedNote)
 
     const csv = await fetchCSV(admin.page, 'receivable')
     const records = csv.split('\n')
@@ -82,6 +114,7 @@ test('secretary creates Solo Consegna and the administrator closes it for ten eu
     const soloRows = records.filter(line => line.startsWith('Solo Consegna,') && line.includes(fixture.consegna.soloProperty))
     expect(soloRows).toHaveLength(1)
     expect(soloRows[0]).toContain(`,${fixture.consegna.soloProperty},,Sensitive Smoke consegna,CALCULADO,`)
+    expect(soloRows[0]).toContain(updatedNote)
     expect(soloRows[0]).toMatch(/,0,10,10$/)
     expect(await fetchCSV(admin.page, 'payable')).not.toContain(fixture.consegna.soloProperty)
     const after = await dashboardTotals(admin.page)

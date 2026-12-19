@@ -85,8 +85,31 @@ SELECT throws_ok($$SELECT public.save_service_order_with_consegna(
 SELECT lives_ok($$SELECT public.save_service_order_with_consegna(
   jsonb_build_object('property_id', 'a3000000-0000-4000-8000-000000000001',
    'cleaning_date', timezone('Europe/Rome', now())::date,
-   'consegna_staff_id', 'a1000000-0000-4000-8000-000000000003'), '{}', true)$$,
-  'The secretary can save Solo Consegna with an unpriced property');
+   'consegna_staff_id', 'a1000000-0000-4000-8000-000000000003',
+   'cleaning_notes', 'Suonare al citofono'), '{}', true)$$,
+  'The secretary can save Solo Consegna with operational notes and an unpriced property');
+SELECT lives_ok($$SELECT public.save_service_order_with_consegna(
+  jsonb_build_object('id', id, 'property_id', property_id, 'cleaning_date', cleaning_date,
+    'consegna_staff_id', consegna_staff_id), '{}', true)
+  FROM public.service_orders WHERE delivery_workflow = 'solo_consegna'$$,
+  'A client using the previous save format can edit the order with the note omitted');
+SELECT throws_ok($$SELECT public.save_service_order_with_consegna(
+  jsonb_build_object('id', id, 'property_id', property_id, 'cleaning_date', cleaning_date,
+    'consegna_staff_id', consegna_staff_id, 'extra_services_description', 'Servizio extra'), '{}', true)
+  FROM public.service_orders WHERE delivery_workflow = 'solo_consegna'$$,
+  '23514', NULL, 'Operational notes do not enable extra services for Solo Consegna');
+
+SELECT pg_temp.as_profile('a1000000-0000-4000-8000-000000000003', 'consegna');
+SELECT results_eq($$SELECT cleaning_notes FROM public.service_orders WHERE delivery_workflow = 'solo_consegna'$$,
+  ARRAY['Suonare al citofono'], 'The assigned employee can read the note after a save using the previous format');
+SELECT throws_ok($$SELECT public.save_service_order_with_consegna(
+  jsonb_build_object('id', id, 'property_id', property_id, 'cleaning_date', cleaning_date,
+    'consegna_staff_id', consegna_staff_id, 'cleaning_notes', 'Nota diversa'), '{}', true)
+  FROM public.service_orders WHERE delivery_workflow = 'solo_consegna'$$,
+  '42501', NULL, 'The assigned employee cannot edit the operational note');
+SELECT pg_temp.as_profile('a1000000-0000-4000-8000-000000000004', 'limpeza');
+SELECT is_empty($$SELECT cleaning_notes FROM public.service_orders WHERE delivery_workflow = 'solo_consegna'$$,
+  'An employee without access to the order cannot read the note');
 RESET ROLE;
 
 SET LOCAL ROLE service_role;
@@ -136,11 +159,11 @@ SELECT public.transition_service_order_activity(
   'a1000000-0000-4000-8000-000000000005', 'consegna', 1);
 SELECT results_eq($$SELECT status, total_price::numeric, extra_services_price::numeric,
     started_at IS NULL, completed_at IS NULL, worked_minutes IS NULL, closed_at = consegna_completed_at,
-    consegna_staff_name, consegna_completed_by
+    consegna_staff_name, consegna_completed_by, cleaning_notes
   FROM public.service_orders WHERE delivery_workflow = 'solo_consegna'$$,
   $$VALUES ('done'::text, 10::numeric, 0::numeric, true, true, true, true, 'Pietro Test'::text,
-    'a1000000-0000-4000-8000-000000000005'::uuid)$$,
-  'The administrator closes Solo Consegna for ten euros and preserves the delivery employee name');
+    'a1000000-0000-4000-8000-000000000005'::uuid, 'Suonare al citofono'::text)$$,
+  'The administrator closes Solo Consegna for ten euros and preserves the assignee and operational note');
 
 SELECT public.transition_service_order_activity(
   'a4000000-0000-4000-8000-000000000001', 'a1000000-0000-4000-8000-000000000001', 'reopen', 1);
