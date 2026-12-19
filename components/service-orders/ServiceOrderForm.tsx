@@ -184,8 +184,8 @@ export function ServiceOrderForm({
     fd.set('bidets', bidets)
     fd.set('cribs', cribs)
     fd.set('cleaning_notes', cleaningNotes)
+    fd.set('extra_services_description', extraDesc)
     if (!soloConsegna) {
-      fd.set('extra_services_description', extraDesc)
       fd.set('extra_services_price', extraPrice)
       fd.set('pricing_mode', pricingMode)
     }
@@ -405,10 +405,11 @@ export function ServiceOrderForm({
         />
       )}
 
-      {isAdminOrSec && !soloConsegna && (
+      {isAdminOrSec && (
         <ServiceOrderExtrasSection
           isOpen={open.extras}
           onToggle={() => toggle('extras')}
+          descriptionOnly={soloConsegna}
           pricingMode={pricingMode}
           onPricingModeChange={setPricingMode}
           extraDescription={extraDesc}

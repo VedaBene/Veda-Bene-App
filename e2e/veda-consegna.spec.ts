@@ -44,7 +44,7 @@ async function confirmCleaning(page: Page, action: 'Avvia Pulizia' | 'Completa P
   await expect(page.getByRole('heading', { name: action, exact: true })).toHaveCount(0)
 }
 
-test('secretary saves Solo Consegna notes and the administrator closes it for ten euros', async ({ browser }) => {
+test('Solo Consegna exports the notes and extra description on a ten euro delivery', async ({ browser }) => {
   const office = await signIn(browser, 'secretaria')
   const delivery = await signIn(browser, 'consegna')
   const admin = await signIn(browser, 'admin')
@@ -52,11 +52,26 @@ test('secretary saves Solo Consegna notes and the administrator closes it for te
   const notesPlaceholder = 'Indicazioni del cliente, punti di attenzione, richieste speciali di pulizia…'
   const originalNote = 'Suonare al citofono'
   const updatedNote = 'Suonare al citofono della portineria'
+  const extrasTitle = '5. Servizi Extra'
+  const originalExtra = 'Consegnare asciugamani'
+  const updatedExtra = 'Consegnare asciugamani, 2 set'
+  const officeExtrasToggle = office.page.getByRole('button', { name: extrasTitle, exact: true })
+  const officeExtraDescription = office.page.getByRole('textbox', { name: 'Descrizione dei servizi', exact: true })
+  const pricingMode = office.page.getByText('Modalità di Prezzo', { exact: true })
+  const manualExtra = office.page.getByText('Valore extra manuale (€)', { exact: true })
   try {
     const before = await dashboardTotals(admin.page)
     await office.page.goto('/service-orders/new')
     await office.page.getByRole('combobox').first().selectOption({ label: fixture.consegna.soloProperty })
+    await officeExtrasToggle.click()
+    await expect(pricingMode).toBeVisible()
+    await office.page.getByRole('button', { name: /^Ripasso/ }).click()
+    await manualExtra.locator('..').getByRole('spinbutton').fill('25')
     await office.page.getByRole('checkbox', { name: 'Solo Consegna' }).check()
+    await expect(officeExtraDescription).toBeEditable()
+    await expect(pricingMode).toHaveCount(0)
+    await expect(manualExtra).toHaveCount(0)
+    await officeExtraDescription.fill(originalExtra)
     await expect(office.page.getByText('Responsabile Pulizia', { exact: true })).toHaveCount(0)
     await office.page.getByRole('button', { name: 'Crea O.L.' }).click()
     await expect(office.page.getByText('Solo Consegna richiede una data e un addetto alla consegna.')).toBeVisible()
@@ -81,20 +96,27 @@ test('secretary saves Solo Consegna notes and the administrator closes it for te
 
     await office.page.goto(href)
     await officeNotesToggle.click()
+    await officeExtrasToggle.click()
     await expect(officeNotes).toHaveValue(originalNote)
+    await expect(officeExtraDescription).toHaveValue(originalExtra)
     await officeNotes.clear()
+    await officeExtraDescription.clear()
     await office.page.getByRole('button', { name: 'Salva Modifiche' }).click()
     await expect(office.page.getByText('O.L. salvato con successo.')).toBeVisible()
     await office.page.reload()
     await officeNotesToggle.click()
+    await officeExtrasToggle.click()
     await expect(officeNotes).toHaveValue('')
+    await expect(officeExtraDescription).toHaveValue('')
     await officeNotes.fill(updatedNote)
+    await officeExtraDescription.fill(updatedExtra)
     await office.page.getByRole('button', { name: 'Salva Modifiche' }).click()
     await expect(office.page.getByText('O.L. salvato con successo.')).toBeVisible()
 
     await delivery.page.goto(href)
     const deliveryNotesToggle = delivery.page.getByRole('button', { name: notesTitle, exact: true })
     const deliveryNotes = delivery.page.getByPlaceholder(notesPlaceholder)
+    await expect(delivery.page.getByRole('button', { name: extrasTitle, exact: true })).toHaveCount(0)
     await deliveryNotesToggle.click()
     await expect(deliveryNotes).toHaveValue(updatedNote)
     await expect(deliveryNotes).toBeDisabled()
@@ -111,11 +133,12 @@ test('secretary saves Solo Consegna notes and the administrator closes it for te
     const csv = await fetchCSV(admin.page, 'receivable')
     const records = csv.split('\n')
     expect(records[0]).toContain('Immobile,Responsável pela limpeza,Responsável pela CONSEGNA,Status Preço')
+    expect(records[0]).toMatch(/,Descrizione servizio extra,Valore servizio extra,Consegna,Totale OS$/)
     const soloRows = records.filter(line => line.startsWith('Solo Consegna,') && line.includes(fixture.consegna.soloProperty))
     expect(soloRows).toHaveLength(1)
     expect(soloRows[0]).toContain(`,${fixture.consegna.soloProperty},,Sensitive Smoke consegna,CALCULADO,`)
     expect(soloRows[0]).toContain(updatedNote)
-    expect(soloRows[0]).toMatch(/,0,10,10$/)
+    expect(soloRows[0]).toContain(`,"${updatedExtra}",0,10,10`)
     expect(await fetchCSV(admin.page, 'payable')).not.toContain(fixture.consegna.soloProperty)
     const after = await dashboardTotals(admin.page)
     expect(after.revenue - before.revenue).toBeCloseTo(10, 2)

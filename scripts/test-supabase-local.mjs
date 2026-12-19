@@ -156,6 +156,9 @@ async function prepareDisposableProject() {
   const consegnaNotesMigrationFile = '20261219124212_allow_solo_consegna_notes.sql'
   const consegnaNotesMigrationPath = join(migrationsDir, consegnaNotesMigrationFile)
   const consegnaNotesMigrationSql = await readFile(consegnaNotesMigrationPath, 'utf8')
+  const consegnaExtraDescriptionMigrationFile = '20261219135137_allow_solo_consegna_extra_description.sql'
+  const consegnaExtraDescriptionMigrationPath = join(migrationsDir, consegnaExtraDescriptionMigrationFile)
+  const consegnaExtraDescriptionMigrationSql = await readFile(consegnaExtraDescriptionMigrationPath, 'utf8')
 
   // Hold back migrations that are tested against before/after data snapshots.
   for (const [migrationPath, migrationFile] of [
@@ -169,6 +172,7 @@ async function prepareDisposableProject() {
     [consegnaMigrationPath, consegnaMigrationFile],
     [consegnaOfficeMigrationPath, consegnaOfficeMigrationFile],
     [consegnaNotesMigrationPath, consegnaNotesMigrationFile],
+    [consegnaExtraDescriptionMigrationPath, consegnaExtraDescriptionMigrationFile],
   ]) {
     await rename(migrationPath, join(temporaryRoot, `${migrationFile}.pending`))
   }
@@ -183,6 +187,7 @@ async function prepareDisposableProject() {
     consegnaMigrationSql,
     consegnaOfficeMigrationSql,
     consegnaNotesMigrationSql,
+    consegnaExtraDescriptionMigrationSql,
     confidentialityMigrationFile,
     confidentialityMigrationSql,
     guardMigrationFile,
@@ -463,6 +468,7 @@ $atomic_prop_invariants$;
 
 function runServiceOrderReadMigrationsSmoke(
   workdir, projectId, checkinIndexSql, clientVisibilitySql, consegnaSql, consegnaOfficeSql, consegnaNotesSql,
+  consegnaExtraDescriptionSql,
 ) {
   localDatabaseUrlFromStatus(workdir)
   const snapshotSql = String.raw`
@@ -548,7 +554,8 @@ $consegna_migration_invariants$;
     'postgres',
     [snapshotSql, checkinIndexSql, indexInvariantSql, dataInvariantSql, clientVisibilitySql, dataInvariantSql,
       consegnaSql, dataInvariantSql, consegnaSnapshotSql, consegnaOfficeSql,
-      dataInvariantSql, consegnaInvariantSql, consegnaNotesSql, dataInvariantSql, consegnaInvariantSql].join('\n'),
+      dataInvariantSql, consegnaInvariantSql, consegnaNotesSql, dataInvariantSql, consegnaInvariantSql,
+      consegnaExtraDescriptionSql, dataInvariantSql, consegnaInvariantSql].join('\n'),
   )
 }
 
@@ -781,6 +788,7 @@ async function main() {
     consegnaMigrationSql,
     consegnaOfficeMigrationSql,
     consegnaNotesMigrationSql,
+    consegnaExtraDescriptionMigrationSql,
     confidentialityMigrationFile,
     confidentialityMigrationSql,
     guardMigrationFile,
@@ -837,7 +845,7 @@ async function main() {
     )
     runServiceOrderReadMigrationsSmoke(
       workdir, projectId, checkinIndexMigrationSql, clientVisibilityMigrationSql, consegnaMigrationSql,
-      consegnaOfficeMigrationSql, consegnaNotesMigrationSql,
+      consegnaOfficeMigrationSql, consegnaNotesMigrationSql, consegnaExtraDescriptionMigrationSql,
     )
 
     executeCli('Run role × table × operation × column pgTAP matrix', [

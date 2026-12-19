@@ -93,6 +93,7 @@ export function PricingModeSelector({
 export function ServiceOrderExtrasSection({
   isOpen,
   onToggle,
+  descriptionOnly,
   pricingMode,
   onPricingModeChange,
   extraDescription,
@@ -108,6 +109,7 @@ export function ServiceOrderExtrasSection({
 }: {
   isOpen: boolean
   onToggle: () => void
+  descriptionOnly: boolean
   pricingMode: PricingMode
   onPricingModeChange: (mode: PricingMode) => void
   extraDescription: string
@@ -123,17 +125,20 @@ export function ServiceOrderExtrasSection({
 }) {
   return (
     <Section title="5. Servizi Extra" icon={<PlusCircle size={18} />} isOpen={isOpen} onToggle={onToggle}>
-      <Field label="Modalità di Prezzo" full>
-        <PricingModeSelector
-          value={pricingMode}
-          onChange={onPricingModeChange}
-          disabled={disabled}
-          basePrice={basePrice}
-          canViewPricing={canViewPricing}
-        />
-      </Field>
+      {!descriptionOnly && (
+        <Field label="Modalità di Prezzo" full>
+          <PricingModeSelector
+            value={pricingMode}
+            onChange={onPricingModeChange}
+            disabled={disabled}
+            basePrice={basePrice}
+            canViewPricing={canViewPricing}
+          />
+        </Field>
+      )}
       <Field label="Descrizione dei servizi" full>
         <textarea
+          aria-label="Descrizione dei servizi"
           value={extraDescription}
           onChange={e => onExtraDescriptionChange(e.target.value)}
           placeholder="Descrivi i servizi aggiuntivi effettuati…"
@@ -142,29 +147,33 @@ export function ServiceOrderExtrasSection({
           className="w-full px-3 py-2.5 border border-input-border rounded-lg text-sm text-foreground bg-white transition-all duration-200 focus:ring-2 focus:ring-input-focus/20 focus:border-input-focus disabled:bg-muted disabled:text-muted-foreground disabled:cursor-not-allowed outline-none placeholder:text-muted-foreground/50 resize-none"
         />
       </Field>
-      <Field label="Valore extra manuale (€)">
-        <input
-          type="number"
-          min="0"
-          step="0.01"
-          value={extraPrice}
-          onChange={e => onExtraPriceChange(e.target.value)}
-          disabled={disabled}
-          className="w-full px-3 py-2.5 border border-input-border rounded-lg text-sm text-foreground bg-white transition-all duration-200 focus:ring-2 focus:ring-input-focus/20 focus:border-input-focus disabled:bg-muted disabled:text-muted-foreground disabled:cursor-not-allowed outline-none placeholder:text-muted-foreground/50"
-        />
-        <p className="mt-1.5 text-xs text-muted-foreground">
-          Somma aggiuntiva al valore calcolato dalla modalità selezionata.
-        </p>
-      </Field>
-      <p className="sm:col-span-2 text-xs text-muted-foreground">
-        La Consegna di €10,00 viene aggiunta automaticamente al totale dell&apos;O.L. e non modifica il compenso del personale.
-      </p>
-      {canSaveExtras && (
-        <div className="sm:col-span-2">
-          <Button type="button" variant="accent" isLoading={isSavingExtras} onClick={onSaveExtras}>
-            {isSavingExtras ? 'Salvataggio…' : 'Salva Servizi Extra'}
-          </Button>
-        </div>
+      {!descriptionOnly && (
+        <>
+          <Field label="Valore extra manuale (€)">
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              value={extraPrice}
+              onChange={e => onExtraPriceChange(e.target.value)}
+              disabled={disabled}
+              className="w-full px-3 py-2.5 border border-input-border rounded-lg text-sm text-foreground bg-white transition-all duration-200 focus:ring-2 focus:ring-input-focus/20 focus:border-input-focus disabled:bg-muted disabled:text-muted-foreground disabled:cursor-not-allowed outline-none placeholder:text-muted-foreground/50"
+            />
+            <p className="mt-1.5 text-xs text-muted-foreground">
+              Somma aggiuntiva al valore calcolato dalla modalità selezionata.
+            </p>
+          </Field>
+          <p className="sm:col-span-2 text-xs text-muted-foreground">
+            La Consegna di €10,00 viene aggiunta automaticamente al totale dell&apos;O.L. e non modifica il compenso del personale.
+          </p>
+          {canSaveExtras && (
+            <div className="sm:col-span-2">
+              <Button type="button" variant="accent" isLoading={isSavingExtras} onClick={onSaveExtras}>
+                {isSavingExtras ? 'Salvataggio…' : 'Salva Servizi Extra'}
+              </Button>
+            </div>
+          )}
+        </>
       )}
     </Section>
   )

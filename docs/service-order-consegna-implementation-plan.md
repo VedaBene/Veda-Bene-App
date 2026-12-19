@@ -167,3 +167,37 @@ barreiras da política de produção. Após autorização específica, aplicar a
 migração antes da aplicação, comparar as invariantes e observar o salvamento
 e os recebíveis. Em caso de regressão, reimplantar `d8fb71e` mantendo as notas
 gravadas e o schema expandido. Eventuais correções devem ser progressivas.
+
+## Tópico 5 em Solo Consegna
+
+A seção **5. Servizi Extra** mostra apenas **Descrizione dei servizi** em
+ordens Solo Consegna. Administrador e secretária usam o salvamento da ordem.
+O extrato A Receber já leva o texto à coluna **Descrizione servizio extra**,
+na linha da ordem concluída. O valor dos extras é € 0,00 e o total da
+entrega é € 10,00.
+
+A migração `20261219135137` exige as definições da restrição e da função de
+salvamento instaladas pela migração `20261219124212` e valida as permissões
+esperadas. A restrição expandida admite texto no campo existente, com as
+mesmas validações de equipe, horários e valores. O SQL atua sobre a
+validação do banco e preserva as linhas existentes. A validação da
+restrição lê a tabela sob bloqueio exclusivo em uma transação com limite de
+5 segundos de espera pelo bloqueio e 30 segundos por comando. Ao editar
+uma ordem Solo Consegna, a versão `351abd9` omite a descrição e a função
+preserva o valor gravado.
+O formulário novo pode limpar o campo ao gravá-lo vazio.
+[SQL da migração](../supabase/migrations/20261219135137_allow_solo_consegna_extra_description.sql)
+
+No Docker, a contagem, a unicidade e o conteúdo das ordens e atribuições
+de teste coincidiram antes e depois da migração. Passaram 297 verificações
+de banco e nove cenários de navegador. O teste Solo Consegna confirmou
+que o tópico 5 exibe apenas a descrição, que a secretária pode cadastrar,
+limpar e editar o texto e que a ordem concluída sai no CSV com a descrição,
+€ 0,00 de extras e total de € 10,00. Também passaram os 441 testes unitários,
+o lint, a verificação de tipos e a compilação local.
+
+Uma publicação requer revisão, simulação, ensaio isolado e as demais
+barreiras da política de produção. Com autorização específica, aplicar a
+migração antes da aplicação, comparar as invariantes e validar o formulário
+e o extrato. Em caso de regressão, reimplantar `351abd9` com o schema
+expandido para preservar descrições já salvas.
