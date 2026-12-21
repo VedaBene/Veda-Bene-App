@@ -238,8 +238,26 @@ export function buildCheckinReportPdfHtml(
   checkinDate: string,
   isCliente: boolean = false,
 ): string {
-  // Ordenação cronológica por check-in
+  return buildServiceOrderReportPdfHtml(orders, { checkinDate }, isCliente)
+}
+
+type ServiceOrderReport = { checkinDate: string } | { scheduledPeriod: string }
+
+function buildServiceOrderReportPdfHtml(
+  orders: ServiceOrderListItem[],
+  report: ServiceOrderReport,
+  isCliente: boolean,
+): string {
+  const scheduled = 'scheduledPeriod' in report
+  const title = scheduled ? 'Programmazione Ordini di Lavoro' : 'Report Check-in'
+  const dateLabel = scheduled
+    ? `Data programmata: ${escapeHtml(report.scheduledPeriod)}`
+    : `Data Check-in: ${formatDate(report.checkinDate)}`
   const sortedOrders = [...orders].sort((a, b) => {
+    if (scheduled) {
+      const byDate = (a.cleaning_date ?? '').localeCompare(b.cleaning_date ?? '')
+      return byDate || compareServiceOrderPriority(a, b)
+    }
     const timeA = a.checkin_at ? new Date(a.checkin_at).getTime() : Number.MAX_SAFE_INTEGER
     const timeB = b.checkin_at ? new Date(b.checkin_at).getTime() : Number.MAX_SAFE_INTEGER
     if (timeA !== timeB) return timeA - timeB
@@ -277,7 +295,10 @@ export function buildCheckinReportPdfHtml(
     return `
       <tr>
         <td>#${o.order_number}</td>
-        <td class="property-cell">${escapeHtml(o.property?.name ?? '—')}</td>
+        <td class="property-cell">${escapeHtml(o.property?.name ?? '—')}${
+          scheduled && o.delivery_workflow === 'solo_consegna' ? '<br /><small>Solo Consegna</small>' : ''
+        }</td>
+        ${scheduled ? `<td class="datetime-cell">${formatDate(o.cleaning_date)}</td>` : ''}
         ${renderScheduleCells(o)}
         <td class="status-cell">${statusHtml}</td>
         ${showCleaningStaff ? `<td class="staff-cell">${escapeHtml(getCleaningStaffNames(o)) || '—'}</td>` : ''}
@@ -298,7 +319,7 @@ export function buildCheckinReportPdfHtml(
     .map(({ key }) => `<td class="highlight">${totals[key as string]}</td>`)
     .join('')
 
-  const columnCount = 6 + OCCUPANCY_FIELDS.length
+  const columnCount = 6 + OCCUPANCY_FIELDS.length + (scheduled ? 1 : 0)
     + (showConsegnaStaff ? 1 : 0)
     + (showCleaningStaff ? 1 : 0)
 
@@ -306,7 +327,7 @@ export function buildCheckinReportPdfHtml(
 <html lang="it">
 <head>
   <meta charset="UTF-8" />
-  <title>Report Check-in — Veda Bene</title>
+  <title>${title} — Veda Bene</title>
   <style>
     @page { size: landscape; margin: 15mm; }
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -340,8 +361,8 @@ export function buildCheckinReportPdfHtml(
   </style>
 </head>
 <body>
-  <h1>Veda Bene — Report Check-in</h1>
-  <p class="meta">Data Check-in: ${formatDate(checkinDate)} &nbsp;|&nbsp; Generato il: ${now} &nbsp;|&nbsp; Totale Immobili: ${totalCount}</p>
+  <h1>Veda Bene — ${title}</h1>
+  <p class="meta">${dateLabel} &nbsp;|&nbsp; Generato il: ${now} &nbsp;|&nbsp; Totale Immobili: ${totalCount}</p>
   
   <div class="status-summary">
     ${inProgressCount > 0 ? `<span class="status-badge" style="background:#e0f2fe;color:#0369a1;">In corso: ${inProgressCount}</span>` : ''}
@@ -354,6 +375,7 @@ export function buildCheckinReportPdfHtml(
       <tr>
         <th>O.L. #</th>
         <th>Immobile</th>
+        ${scheduled ? '<th>Data programmata</th>' : ''}
         <th>Check-in</th>
         <th>Check-out</th>
         <th>Stato / Conclusione</th>
@@ -364,7 +386,7 @@ export function buildCheckinReportPdfHtml(
       </tr>
     </thead>
     <tbody>
-      ${rows || `<tr><td colspan="${columnCount}" style="text-align:center;color:#999;padding:16px">Nessun immobile con check-in in questa data</td></tr>`}
+      ${rows || `<tr><td colspan="${columnCount}" style="text-align:center;color:#999;padding:16px">${scheduled ? 'Nessun O.L. programmato nel periodo selezionato' : 'Nessun immobile con check-in in questa data'}</td></tr>`}
     </tbody>
   </table>
 
@@ -384,26 +406,7 @@ export function buildCheckinReportPdfHtml(
   return html
 }
 
-function generatePDF(
-  orders: ServiceOrderListItem[],
-  date: string,
-  status: PdfStatus,
-  dateLabel?: string,
-  isCliente: boolean = false,
-) {
-  const html = buildServiceOrdersPdfHtml(orders, date, status, dateLabel, isCliente)
-  const win = window.open('', '_blank')
-  if (!win) return
-  win.document.write(html)
-  win.document.close()
-}
-
-function generateCheckinPDF(
-  orders: ServiceOrderListItem[],
-  checkinDate: string,
-  isCliente: boolean = false,
-) {
-  const html = buildCheckinReportPdfHtml(orders, checkinDate, isCliente)
+function openPrintWindow(html: string) {
   const win = window.open('', '_blank')
   if (!win) return
   win.document.write(html)
@@ -429,7 +432,7 @@ export function OrdersPdfButton({
     <button
       type="button"
       disabled={disabled}
-      onClick={() => generatePDF(orders, date, status, dateLabel, isCliente)}
+      onClick={() => openPrintWindow(buildServiceOrdersPdfHtml(orders, date, status, dateLabel, isCliente))}
       className={`flex items-center gap-1.5 text-xs font-medium transition-colors px-3 py-1.5 rounded-md border ${
         disabled
           ? 'opacity-40 cursor-not-allowed text-muted-foreground border-border/40 bg-muted/20'
@@ -442,14 +445,14 @@ export function OrdersPdfButton({
   )
 }
 
-export function CheckinReportPdfButton({
+export function ServiceOrderReportPdfButton({
   orders,
-  checkinDate,
+  report,
   isCliente = false,
   disabled = false,
 }: {
   orders: ServiceOrderListItem[]
-  checkinDate: string
+  report: ServiceOrderReport
   isCliente?: boolean
   disabled?: boolean
 }) {
@@ -457,7 +460,7 @@ export function CheckinReportPdfButton({
     <button
       type="button"
       disabled={disabled}
-      onClick={() => generateCheckinPDF(orders, checkinDate, isCliente)}
+      onClick={() => openPrintWindow(buildServiceOrderReportPdfHtml(orders, report, isCliente))}
       className={`flex items-center gap-1.5 text-xs font-semibold transition-all px-3.5 py-1.5 rounded-lg border shadow-sm ${
         disabled
           ? 'opacity-40 cursor-not-allowed text-muted-foreground border-border/40 bg-muted/20'
@@ -465,7 +468,7 @@ export function CheckinReportPdfButton({
       }`}
     >
       <FileDown size={14} className="text-accent" />
-      Report Check-in (PDF)
+      <span>{'scheduledPeriod' in report ? 'Programmazione (PDF)' : 'Report Check-in (PDF)'}</span>
     </button>
   )
 }

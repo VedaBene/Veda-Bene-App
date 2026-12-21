@@ -6,6 +6,7 @@ type Role = 'admin' | 'secretaria' | 'limpeza' | 'consegna' | 'cliente'
 type Credentials = { email: string; password: string }
 const fixture = JSON.parse(Buffer.from(process.env.E2E_FIXTURE_B64!, 'base64url').toString('utf8')) as {
   today: string
+  nextDay: string
   users: Record<Role, Credentials>
   consegna: { mixed: Order; samePerson: Order; soloProperty: string }
 }
@@ -43,6 +44,62 @@ async function confirmCleaning(page: Page, action: 'Avvia Pulizia' | 'Completa P
   await page.getByRole('button', { name: 'Conferma', exact: true }).click()
   await expect(page.getByRole('heading', { name: action, exact: true })).toHaveCount(0)
 }
+
+test('filters by a cleaner assigned to delivery and prints Solo Consegna by its scheduled date', async ({ browser }) => {
+  const { context, page } = await signIn(browser, 'secretaria')
+  const cleaner = 'Sensitive Smoke limpeza'
+  const delivery = 'Sensitive Smoke consegna'
+  const cleanerNote = 'Portare il kit di benvenuto'
+  const deliveryNote = 'Lasciare le chiavi alla portineria'
+  try {
+    for (const [assignee, note] of [[cleaner, cleanerNote], [delivery, deliveryNote]]) {
+      await page.goto('/service-orders/new')
+      await page.getByRole('combobox').first().selectOption({ label: fixture.consegna.soloProperty })
+      await page.getByRole('checkbox', { name: 'Solo Consegna' }).check()
+      await page.getByLabel('Data Consegna').fill(fixture.nextDay)
+      await page.getByRole('combobox', { name: 'Responsabile Consegna' }).selectOption({ label: assignee })
+      await page.getByRole('button', { name: '4. Note sulla Pulizia' }).click()
+      await page.getByPlaceholder('Indicazioni del cliente, punti di attenzione, richieste speciali di pulizia…').fill(note)
+      await page.getByRole('button', { name: 'Crea O.L.' }).click()
+      await expect(page).toHaveURL(/\/service-orders$/)
+    }
+
+    const deliveryFilter = page.getByRole('combobox', { name: 'Responsabile Consegna' })
+    await expect(deliveryFilter.getByRole('option', { name: cleaner, exact: true })).toHaveCount(1)
+    await expect(deliveryFilter.getByRole('option', { name: delivery, exact: true })).toHaveCount(1)
+    await deliveryFilter.selectOption({ label: cleaner })
+    await page.getByLabel('Data programmata dal').fill(fixture.nextDay)
+    await page.getByLabel('Data programmata al').fill(fixture.nextDay)
+    const reportButton = page.getByRole('button', { name: 'Programmazione (PDF)', exact: true })
+    await expect(reportButton).toBeEnabled()
+    await expect(page).toHaveURL(/consegnaStaffId=/)
+    await expect(page).toHaveURL(new RegExp(`startDate=${fixture.nextDay}.*endDate=${fixture.nextDay}`))
+
+    const popupPromise = page.waitForEvent('popup')
+    await reportButton.click()
+    const popup = await popupPromise
+    await expect(popup.getByRole('columnheader', { name: 'Data programmata' })).toBeVisible()
+    const row = popup.getByRole('row').filter({ hasText: cleanerNote })
+    await expect(row).toHaveCount(1)
+    await expect(row).toContainText(fixture.consegna.soloProperty)
+    await expect(row).toContainText('Solo Consegna')
+    await expect(row).toContainText(cleaner)
+    await expect(row.getByRole('cell').nth(2)).toHaveText(fixture.nextDay.split('-').reverse().join('/'))
+    await expect(row.getByRole('cell').nth(3)).toHaveText('—')
+    await expect(popup.locator('body')).not.toContainText(deliveryNote)
+    await popup.close()
+
+    await page.getByLabel('Filtra per data di check-in').fill(fixture.nextDay)
+    const checkinPopupPromise = page.waitForEvent('popup')
+    await page.getByRole('button', { name: 'Report Check-in (PDF)', exact: true }).click()
+    const checkinPopup = await checkinPopupPromise
+    await expect(checkinPopup.getByRole('heading', { name: 'Veda Bene — Report Check-in' })).toBeVisible()
+    await expect(checkinPopup.locator('body')).not.toContainText(cleanerNote)
+    await checkinPopup.close()
+  } finally {
+    await context.close()
+  }
+})
 
 test('Solo Consegna exports the notes and extra description on a ten euro delivery', async ({ browser }) => {
   const office = await signIn(browser, 'secretaria')

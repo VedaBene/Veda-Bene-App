@@ -46,7 +46,8 @@ export function ServiceOrderFilters({
   ]
   const consegnaOptions = [
     { value: '', label: 'Tutti — Consegna' },
-    ...staff.filter((person) => person.role === 'consegna').map((person) => ({ value: person.id, label: person.full_name })),
+    ...staff.filter((person) => person.role === 'limpeza' || person.role === 'consegna')
+      .map((person) => ({ value: person.id, label: person.full_name })),
   ]
 
   const handleStartDateChange = (val: string) => {
@@ -105,9 +106,10 @@ export function ServiceOrderFilters({
       </div>}
 
       <div className="flex items-center gap-2 w-full sm:w-auto">
-        <span className="text-xs font-medium text-muted-foreground">Dal:</span>
+        <span className="text-xs font-medium text-muted-foreground whitespace-nowrap">Data O.L. dal:</span>
         <Input
           type="date"
+          aria-label="Data programmata dal"
           value={startDate}
           max={maxDate}
           onChange={(e) => handleStartDateChange(e.target.value)}
@@ -116,6 +118,7 @@ export function ServiceOrderFilters({
         <span className="text-xs font-medium text-muted-foreground">Al:</span>
         <Input
           type="date"
+          aria-label="Data programmata al"
           value={endDate}
           max={maxDate}
           onChange={(e) => handleEndDateChange(e.target.value)}

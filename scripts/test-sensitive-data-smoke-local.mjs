@@ -893,6 +893,7 @@ async function runCriticalE2E(fixture, localStatus, consegna) {
     photoOrderId: fixture.photoOrderId,
     photoProperty: e2eMarkers.photoProperty,
     today: fixture.today,
+    nextDay: fixture.nextDay,
     unassignedOrderId: fixture.unassignedOrderId,
     consegna,
     users: Object.fromEntries(

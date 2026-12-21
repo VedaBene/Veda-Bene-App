@@ -9,7 +9,7 @@ import { Pagination } from '@/components/ui/Pagination'
 import type { Role } from '@/lib/types/database'
 import type { ServiceOrderListItem } from '@/lib/types/view-models'
 import type { OperationalServiceOrderVisibility } from '@/lib/service-order-visibility'
-import { OrdersPdfButton, CheckinReportPdfButton } from './ServiceOrderActiveExport'
+import { OrdersPdfButton, ServiceOrderReportPdfButton } from './ServiceOrderActiveExport'
 import { ServiceOrderFilters } from './ServiceOrderFilters'
 import { ServiceOrderListTable } from './ServiceOrderListTable'
 import { FinishCleaningModal, StartCleaningModal } from './ServiceOrderTimeControls'
@@ -177,6 +177,18 @@ export function ServiceOrderList({
   const selectedRangeLabel = startDate && endDate && startDate !== endDate
     ? `Dal ${formatDate(startDate)} al ${formatDate(endDate)}`
     : undefined
+  const scheduledPeriod = startDate && endDate
+    ? selectedRangeLabel ?? formatDate(startDate)
+    : startDate
+      ? `Dal ${formatDate(startDate)}`
+      : endDate
+        ? `Fino al ${formatDate(endDate)}`
+        : ''
+  const report = checkinDate
+    ? { checkinDate }
+    : scheduledPeriod && (role === 'admin' || role === 'secretaria')
+      ? { scheduledPeriod }
+      : null
   const activePdfDateLabel = selectedRangeLabel ?? (
     operationalVisibility && !startDate && !endDate
       ? `Fino al ${formatDate(operationalVisibility.maxVisibleDate)} (Oggi)`
@@ -295,7 +307,7 @@ export function ServiceOrderList({
         }}
       />
 
-      {checkinDate && (
+      {report && (
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 bg-card border border-border/80 rounded-xl px-5 py-3.5 shadow-sm">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-accent/10 flex items-center justify-center text-accent">
@@ -303,16 +315,20 @@ export function ServiceOrderList({
             </div>
             <div>
               <span className="text-sm font-bold text-foreground block">
-                Check-in previsti per il {formatDate(checkinDate)}
+                {'checkinDate' in report
+                  ? `Check-in previsti per il ${formatDate(report.checkinDate)}`
+                  : `Programmazione · ${report.scheduledPeriod}`}
               </span>
               <span className="text-xs text-muted-foreground">
-                Totale di {allActive.length + doneTotalCount} {allActive.length + doneTotalCount === 1 ? 'immobile' : 'immobili'} identificati
+                {'checkinDate' in report
+                  ? `Totale di ${allActive.length + doneTotalCount} ${allActive.length + doneTotalCount === 1 ? 'immobile' : 'immobili'} identificati`
+                  : `O.L. programmati: ${allActive.length + doneTotalCount}`}
               </span>
             </div>
           </div>
-          <CheckinReportPdfButton
+          <ServiceOrderReportPdfButton
             orders={[...allActive, ...doneForExport]}
-            checkinDate={checkinDate}
+            report={report}
             isCliente={isCliente}
             disabled={isSyncing}
           />
