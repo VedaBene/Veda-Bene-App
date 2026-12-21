@@ -210,6 +210,7 @@ export const serviceOrderListSearchParamsSchema = z.object({
   propertyId: optionalUuidSchema,
   cleaningStaffId: optionalUuidSchema,
   consegnaStaffId: optionalUuidSchema,
+  collaboratorId: optionalUuidSchema,
   startDate: optionalDateOnlySchema,
   endDate: optionalDateOnlySchema,
   checkinDate: optionalDateOnlySchema,

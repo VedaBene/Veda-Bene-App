@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useState, useTransition, type ReactNode } from 'react'
+import { useEffect, useState, useTransition, type ReactNode } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import { Timer, CalendarCheck } from 'lucide-react'
 import { finishCleaning, startCleaning } from '@/app/(app)/service-orders/actions'
@@ -34,6 +34,7 @@ export function ServiceOrderList({
   initialQ,
   initialCleaningStaffId,
   initialConsegnaStaffId,
+  initialCollaboratorId,
   initialStartDate,
   initialEndDate,
   initialCheckinDate = '',
@@ -54,6 +55,7 @@ export function ServiceOrderList({
   initialQ: string
   initialCleaningStaffId: string
   initialConsegnaStaffId: string
+  initialCollaboratorId: string
   initialStartDate: string
   initialEndDate: string
   initialCheckinDate?: string
@@ -72,6 +74,7 @@ export function ServiceOrderList({
   const [search, setSearch] = useState(initialQ)
   const [cleaningStaffId, setCleaningStaffId] = useState(initialCleaningStaffId)
   const [consegnaStaffId, setConsegnaStaffId] = useState(initialConsegnaStaffId)
+  const [collaboratorId, setCollaboratorId] = useState(initialCollaboratorId)
   const [startDate, setStartDate] = useState(initialStartDate)
   const [endDate, setEndDate] = useState(initialEndDate)
   const [checkinDate, setCheckinDate] = useState(initialCheckinDate)
@@ -86,6 +89,7 @@ export function ServiceOrderList({
     q: initialQ,
     cleaningStaffId: initialCleaningStaffId,
     consegnaStaffId: initialConsegnaStaffId,
+    collaboratorId: initialCollaboratorId,
     startDate: initialStartDate,
     endDate: initialEndDate,
     checkinDate: initialCheckinDate,
@@ -95,6 +99,7 @@ export function ServiceOrderList({
     prevInitial.q !== initialQ ||
     prevInitial.cleaningStaffId !== initialCleaningStaffId ||
     prevInitial.consegnaStaffId !== initialConsegnaStaffId ||
+    prevInitial.collaboratorId !== initialCollaboratorId ||
     prevInitial.startDate !== initialStartDate ||
     prevInitial.endDate !== initialEndDate ||
     prevInitial.checkinDate !== initialCheckinDate
@@ -103,6 +108,7 @@ export function ServiceOrderList({
       q: initialQ,
       cleaningStaffId: initialCleaningStaffId,
       consegnaStaffId: initialConsegnaStaffId,
+      collaboratorId: initialCollaboratorId,
       startDate: initialStartDate,
       endDate: initialEndDate,
       checkinDate: initialCheckinDate,
@@ -110,50 +116,51 @@ export function ServiceOrderList({
     setSearch(initialQ)
     setCleaningStaffId(initialCleaningStaffId)
     setConsegnaStaffId(initialConsegnaStaffId)
+    setCollaboratorId(initialCollaboratorId)
     setStartDate(initialStartDate)
     setEndDate(initialEndDate)
     setCheckinDate(initialCheckinDate)
   }
 
-  const pushFilters = useCallback(
-    (q: string, cleaningId: string, consegnaId: string, startD: string, endD: string, checkinD: string) => {
-      const params = new URLSearchParams()
-      if (q) params.set('q', q)
-      if (cleaningId) params.set('cleaningStaffId', cleaningId)
-      if (consegnaId) params.set('consegnaStaffId', consegnaId)
-      if (startD) params.set('startDate', startD)
-      if (endD) params.set('endDate', endD)
-      if (checkinD) params.set('checkinDate', checkinD)
+  const isFiltersDirty =
+    search !== initialQ ||
+    cleaningStaffId !== initialCleaningStaffId ||
+    consegnaStaffId !== initialConsegnaStaffId ||
+    collaboratorId !== initialCollaboratorId ||
+    startDate !== initialStartDate ||
+    endDate !== initialEndDate ||
+    checkinDate !== initialCheckinDate
+
+  const activeSearchParams = new URLSearchParams()
+  if (search) activeSearchParams.set('q', search)
+  if (cleaningStaffId) activeSearchParams.set('cleaningStaffId', cleaningStaffId)
+  if (consegnaStaffId) activeSearchParams.set('consegnaStaffId', consegnaStaffId)
+  if (collaboratorId) activeSearchParams.set('collaboratorId', collaboratorId)
+  if (startDate) activeSearchParams.set('startDate', startDate)
+  if (endDate) activeSearchParams.set('endDate', endDate)
+  if (checkinDate) activeSearchParams.set('checkinDate', checkinDate)
+  const filterQuery = activeSearchParams.toString()
+
+  useEffect(() => {
+    if (!isFiltersDirty) return
+
+    const t = setTimeout(() => {
+      const params = new URLSearchParams(filterQuery)
       params.set('donePage', '1')
       startTransition(() => {
         router.replace(`${pathname}?${params.toString()}`)
       })
-    },
-    [router, pathname],
-  )
-
-  useEffect(() => {
-    const isDirty =
-      search !== initialQ ||
-      cleaningStaffId !== initialCleaningStaffId ||
-      consegnaStaffId !== initialConsegnaStaffId ||
-      startDate !== initialStartDate ||
-      endDate !== initialEndDate ||
-      checkinDate !== initialCheckinDate
-
-    if (!isDirty) return
-
-    const t = setTimeout(() => {
-      pushFilters(search, cleaningStaffId, consegnaStaffId, startDate, endDate, checkinDate)
     }, 300)
     return () => clearTimeout(t)
-  }, [search, cleaningStaffId, consegnaStaffId, startDate, endDate, checkinDate, initialQ, initialCleaningStaffId, initialConsegnaStaffId, initialStartDate, initialEndDate, initialCheckinDate, pushFilters])
+  }, [filterQuery, isFiltersDirty, pathname, router])
 
   const filterOrder = (o: ServiceOrderListItem) => {
     const matchName = !search || (o.property?.name ?? '').toLowerCase().includes(search.toLowerCase())
     const matchCleaning = !cleaningStaffId || o.cleaning_staff_ids?.includes(cleaningStaffId)
     const matchConsegna = !consegnaStaffId || o.consegna_staff_id === consegnaStaffId
-    return matchName && matchCleaning && matchConsegna
+    const matchCollaborator = !collaboratorId || o.consegna_staff_id === collaboratorId
+      || o.cleaning_staff_ids?.includes(collaboratorId)
+    return matchName && matchCleaning && matchConsegna && matchCollaborator
   }
 
   const allActive = active.filter(filterOrder)
@@ -163,16 +170,7 @@ export function ServiceOrderList({
   const open = allActive.filter(o => o.status === 'open')
   const sortedOpen = [...open].sort(compareServiceOrderPriority)
   
-  const hasFilter = search !== '' || cleaningStaffId !== '' || consegnaStaffId !== '' || startDate !== '' || endDate !== '' || checkinDate !== ''
-  
-  const isFiltersDirty =
-    search !== initialQ ||
-    cleaningStaffId !== initialCleaningStaffId ||
-    consegnaStaffId !== initialConsegnaStaffId ||
-    startDate !== initialStartDate ||
-    endDate !== initialEndDate ||
-    checkinDate !== initialCheckinDate
-
+  const hasFilter = filterQuery !== ''
   const isSyncing = isFiltersDirty || isPending || isRefreshingDate
   const selectedRangeLabel = startDate && endDate && startDate !== endDate
     ? `Dal ${formatDate(startDate)} al ${formatDate(endDate)}`
@@ -195,13 +193,7 @@ export function ServiceOrderList({
       : undefined
   )
   
-  const doneSearchParams: Record<string, string> = {}
-  if (search) doneSearchParams.q = search
-  if (cleaningStaffId) doneSearchParams.cleaningStaffId = cleaningStaffId
-  if (consegnaStaffId) doneSearchParams.consegnaStaffId = consegnaStaffId
-  if (startDate) doneSearchParams.startDate = startDate
-  if (endDate) doneSearchParams.endDate = endDate
-  if (checkinDate) doneSearchParams.checkinDate = checkinDate
+  const doneSearchParams = Object.fromEntries(activeSearchParams)
 
   async function handleStartCleaning() {
     if (!startModalOrder) return
@@ -285,6 +277,7 @@ export function ServiceOrderList({
         search={search}
         cleaningStaffId={cleaningStaffId}
         consegnaStaffId={consegnaStaffId}
+        collaboratorId={collaboratorId}
         startDate={startDate}
         endDate={endDate}
         checkinDate={checkinDate}
@@ -294,6 +287,7 @@ export function ServiceOrderList({
         onSearchChange={setSearch}
         onCleaningStaffChange={setCleaningStaffId}
         onConsegnaStaffChange={setConsegnaStaffId}
+        onCollaboratorChange={setCollaboratorId}
         onStartDateChange={setStartDate}
         onEndDateChange={setEndDate}
         onCheckinDateChange={setCheckinDate}
@@ -301,6 +295,7 @@ export function ServiceOrderList({
           setSearch('')
           setCleaningStaffId('')
           setConsegnaStaffId('')
+          setCollaboratorId('')
           setStartDate('')
           setEndDate('')
           setCheckinDate('')

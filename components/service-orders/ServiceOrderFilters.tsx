@@ -9,6 +9,7 @@ export function ServiceOrderFilters({
   search,
   cleaningStaffId,
   consegnaStaffId,
+  collaboratorId,
   startDate,
   endDate,
   checkinDate = '',
@@ -18,6 +19,7 @@ export function ServiceOrderFilters({
   onSearchChange,
   onCleaningStaffChange,
   onConsegnaStaffChange,
+  onCollaboratorChange,
   onStartDateChange,
   onEndDateChange,
   onCheckinDateChange,
@@ -26,6 +28,7 @@ export function ServiceOrderFilters({
   search: string
   cleaningStaffId: string
   consegnaStaffId: string
+  collaboratorId: string
   startDate: string
   endDate: string
   checkinDate?: string
@@ -35,6 +38,7 @@ export function ServiceOrderFilters({
   onSearchChange: (value: string) => void
   onCleaningStaffChange: (value: string) => void
   onConsegnaStaffChange: (value: string) => void
+  onCollaboratorChange: (value: string) => void
   onStartDateChange: (value: string) => void
   onEndDateChange: (value: string) => void
   onCheckinDateChange?: (value: string) => void
@@ -44,11 +48,9 @@ export function ServiceOrderFilters({
     { value: '', label: 'Tutti — Pulizia' },
     ...staff.filter((person) => person.role === 'limpeza').map((person) => ({ value: person.id, label: person.full_name })),
   ]
-  const consegnaOptions = [
-    { value: '', label: 'Tutti — Consegna' },
-    ...staff.filter((person) => person.role === 'limpeza' || person.role === 'consegna')
-      .map((person) => ({ value: person.id, label: person.full_name })),
-  ]
+  const operationalStaffOptions = staff
+    .filter((person) => person.role === 'limpeza' || person.role === 'consegna')
+    .map((person) => ({ value: person.id, label: person.full_name }))
 
   const handleStartDateChange = (val: string) => {
     if (val && onCheckinDateChange) {
@@ -85,6 +87,16 @@ export function ServiceOrderFilters({
         className="max-w-xs w-full sm:w-auto"
       />
 
+      {operationalStaffOptions.length > 0 && <div className="w-full sm:w-auto min-w-[190px] max-w-xs">
+        <Select
+          options={[{ value: '', label: 'Tutti i collaboratori' }, ...operationalStaffOptions]}
+          value={collaboratorId}
+          onChange={(e) => onCollaboratorChange(e.target.value)}
+          aria-label="Collaboratore"
+          className="w-full"
+        />
+      </div>}
+
       {staff.length > 0 && <div className="w-full sm:w-auto min-w-[190px] max-w-xs">
         <Select
           options={cleaningOptions}
@@ -97,7 +109,7 @@ export function ServiceOrderFilters({
 
       {staff.length > 0 && <div className="w-full sm:w-auto min-w-[190px] max-w-xs">
         <Select
-          options={consegnaOptions}
+          options={[{ value: '', label: 'Tutti — Consegna' }, ...operationalStaffOptions]}
           value={consegnaStaffId}
           onChange={(e) => onConsegnaStaffChange(e.target.value)}
           aria-label="Responsabile Consegna"

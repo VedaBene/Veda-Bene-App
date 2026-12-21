@@ -9,6 +9,15 @@ const fixture = JSON.parse(Buffer.from(process.env.E2E_FIXTURE_B64!, 'base64url'
   nextDay: string
   users: Record<Role, Credentials>
   consegna: { mixed: Order; samePerson: Order; soloProperty: string }
+  collaboratorPlanning: {
+    date: string
+    followingDate: string
+    mixedOrderNumbers: number[]
+    soloOrderNumber: number
+    otherCollaboratorOrder: number
+    cleaningOnlyOrder: number
+    deliveryNote: string
+  }
 }
 
 async function signIn(browser: Browser, role: Role) {
@@ -96,6 +105,60 @@ test('filters by a cleaner assigned to delivery and prints Solo Consegna by its 
     await expect(checkinPopup.getByRole('heading', { name: 'Veda Bene — Report Check-in' })).toBeVisible()
     await expect(checkinPopup.locator('body')).not.toContainText(cleanerNote)
     await checkinPopup.close()
+  } finally {
+    await context.close()
+  }
+})
+
+test('prints Joe’s 22 December Planning with every assigned order exactly once', async ({ browser }) => {
+  const { context, page } = await signIn(browser, 'secretaria')
+  const planning = fixture.collaboratorPlanning
+  const collaborator = page.getByRole('combobox', { name: 'Collaboratore', exact: true })
+  const report = page.getByRole('button', { name: 'Programmazione (PDF)', exact: true })
+  const listedOrder = (orderNumber: number) => page.getByRole('cell', { name: `#${orderNumber}`, exact: true })
+  const expectedNumbers = [...planning.mixedOrderNumbers, planning.soloOrderNumber]
+
+  try {
+    await collaborator.selectOption({ label: 'Joe' })
+    await page.getByLabel('Data programmata dal').fill(planning.date)
+    await page.getByLabel('Data programmata al').fill(planning.date)
+    await expect(report).toBeEnabled()
+    await expect(page).toHaveURL(/collaboratorId=/)
+    for (const number of expectedNumbers) {
+      await expect(listedOrder(number)).toHaveCount(1)
+    }
+    await expect(listedOrder(planning.otherCollaboratorOrder)).toHaveCount(0)
+    await expect(listedOrder(planning.cleaningOnlyOrder)).toHaveCount(0)
+
+    const popupPromise = page.waitForEvent('popup')
+    await report.click()
+    const popup = await popupPromise
+    const printedOrders = popup.locator('table').first().locator('tbody tr')
+    await expect(printedOrders).toHaveCount(expectedNumbers.length)
+    for (const number of expectedNumbers) {
+      await expect(printedOrders.getByRole('cell', { name: `#${number}`, exact: true })).toHaveCount(1)
+    }
+    const solferino = printedOrders.filter({
+      has: popup.getByRole('cell', { name: `#${planning.soloOrderNumber}`, exact: true }),
+    })
+    await expect(solferino).toContainText('Solferino')
+    await expect(solferino).toContainText('Solo Consegna')
+    await expect(solferino).toContainText('Joe')
+    await expect(solferino).toContainText('22/12/2026')
+    await expect(solferino).toContainText('17:15')
+    await expect(solferino).toContainText(planning.deliveryNote)
+    await expect(printedOrders.getByRole('cell', { name: /^(?=.*Joe)(?=.*Sensitive Smoke limpeza).+$/ })).toHaveCount(1)
+    await popup.close()
+
+    await page.getByLabel('Data programmata al').fill(planning.followingDate)
+    await expect(listedOrder(planning.cleaningOnlyOrder)).toHaveCount(1)
+    await expect(report).toBeEnabled()
+    await page.reload()
+    await expect(collaborator.locator('option:checked')).toHaveText('Joe')
+    await expect(listedOrder(planning.cleaningOnlyOrder)).toHaveCount(1)
+    await page.getByRole('button', { name: 'Cancella', exact: true }).click()
+    await expect(page).not.toHaveURL(/collaboratorId=/)
+    await expect(collaborator).toHaveValue('')
   } finally {
     await context.close()
   }

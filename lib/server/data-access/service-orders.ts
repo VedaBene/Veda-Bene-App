@@ -126,7 +126,7 @@ export async function getServiceOrderList(
   const todayStr = operationalVisibility.today
   const isOperationalStaff = isOperationalStaffRole(viewer.role)
   const isFilterActive = !!(
-    filters.propertyId || filters.cleaningStaffId || filters.consegnaStaffId ||
+    filters.propertyId || filters.cleaningStaffId || filters.consegnaStaffId || filters.collaboratorId ||
     filters.startDate || filters.endDate || filters.checkinDate || filters.q
   )
 
@@ -139,10 +139,12 @@ export async function getServiceOrderList(
     ? await getMatchingPropertyIds(supabase, filters.q)
     : null
   const noMatchesId = '00000000-0000-0000-0000-000000000000'
-  // The filter adds an embed; the selected order fields remain the base list shape.
-  const listSelect = filters.cleaningStaffId
-    ? `${SERVICE_ORDER_LIST_SELECT}, assignment_filter:service_order_cleaning_staff!inner(profile_id)` as typeof SERVICE_ORDER_LIST_SELECT
-    : SERVICE_ORDER_LIST_SELECT
+  // Use separate embeds for filtering so the full cleaning team remains visible.
+  const listSelect = [
+    SERVICE_ORDER_LIST_SELECT,
+    filters.cleaningStaffId && 'assignment_filter:service_order_cleaning_staff!inner(profile_id)',
+    filters.collaboratorId && 'collaborator_assignment:service_order_cleaning_staff()',
+  ].filter(Boolean).join(',') as typeof SERVICE_ORDER_LIST_SELECT
 
   const orderColumn = checkinUtcInterval ? 'checkin_at' : 'cleaning_date'
   const orderAscending = !!checkinUtcInterval
@@ -171,6 +173,11 @@ export async function getServiceOrderList(
     if (filters.propertyId) query = query.eq('property_id', filters.propertyId)
     if (filters.consegnaStaffId) query = query.eq('consegna_staff_id', filters.consegnaStaffId)
     if (filters.cleaningStaffId) query = query.eq('assignment_filter.profile_id', filters.cleaningStaffId)
+    if (filters.collaboratorId) {
+      query = query
+        .eq('collaborator_assignment.profile_id', filters.collaboratorId)
+        .or(`collaborator_assignment.not.is.null,consegna_staff_id.eq.${filters.collaboratorId}`)
+    }
     if (filters.q) {
       query = query.in('property_id', matchingPropertyIds?.length ? matchingPropertyIds : [noMatchesId])
     }

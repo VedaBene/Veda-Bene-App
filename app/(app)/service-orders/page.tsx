@@ -18,9 +18,12 @@ export default async function ServiceOrdersPage(props: PageProps<never>) {
   const parsedFilters = serviceOrderListSearchParamsSchema.safeParse(await props.searchParams)
   const filters = parsedFilters.success
     ? parsedFilters.data
-    : { donePage: 1, q: undefined, propertyId: undefined, cleaningStaffId: undefined, consegnaStaffId: undefined, startDate: undefined, endDate: undefined, checkinDate: undefined }
+    : { donePage: 1, q: undefined, propertyId: undefined, cleaningStaffId: undefined, consegnaStaffId: undefined, collaboratorId: undefined, startDate: undefined, endDate: undefined, checkinDate: undefined }
 
   const { supabase, viewer } = await getCurrentViewer()
+  const collaboratorId = viewer.role === 'admin' || viewer.role === 'secretaria'
+    ? filters.collaboratorId
+    : undefined
   const visibility = getOperationalServiceOrderVisibility()
   const operationalVisibility = isOperationalStaffRole(viewer.role)
     ? visibility
@@ -42,6 +45,7 @@ export default async function ServiceOrdersPage(props: PageProps<never>) {
       propertyId: filters.propertyId,
       cleaningStaffId: operationalVisibility ? undefined : filters.cleaningStaffId,
       consegnaStaffId: operationalVisibility ? undefined : filters.consegnaStaffId,
+      collaboratorId,
       startDate: effectiveStartDate,
       endDate: effectiveEndDate,
       checkinDate: filters.checkinDate,
@@ -77,6 +81,7 @@ export default async function ServiceOrdersPage(props: PageProps<never>) {
         initialQ={filters.q ?? ''}
         initialCleaningStaffId={operationalVisibility ? '' : (filters.cleaningStaffId ?? '')}
         initialConsegnaStaffId={operationalVisibility ? '' : (filters.consegnaStaffId ?? '')}
+        initialCollaboratorId={collaboratorId ?? ''}
         initialStartDate={effectiveStartDate ?? ''}
         initialEndDate={effectiveEndDate ?? ''}
         initialCheckinDate={filters.checkinDate ?? ''}

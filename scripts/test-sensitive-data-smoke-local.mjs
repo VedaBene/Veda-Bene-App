@@ -467,6 +467,68 @@ async function createConsegnaFixtures(localStatus, fixture) {
   return { mixed, samePerson, soloProperty }
 }
 
+async function createCollaboratorPlanningFixtures(localStatus, fixture) {
+  const client = createClient(localStatus.apiUrl, localStatus.secretKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  })
+  const { data: auth, error: authError } = await client.auth.admin.createUser({
+    email: 'planning-joe@smoke.example.invalid',
+    email_confirm: true,
+    user_metadata: { full_name: 'Joe' },
+  })
+  requireSuccess(authError, 'Create synthetic Planning collaborator')
+  const joe = auth.user.id
+  const role = await client.from('profiles').update({ role: 'limpeza' }).eq('id', joe)
+  requireSuccess(role.error, 'Set synthetic Planning collaborator role')
+
+  const { data: owner, error: ownerError } = await client.from('properties')
+    .select('owner_id').eq('id', fixture.propertyId).single()
+  requireSuccess(ownerError, 'Find synthetic owner for Planning')
+  const solferino = await client.from('properties').insert({
+    name: 'Solferino', client_type: 'particular', owner_id: owner.owner_id, zone: 'Other areas',
+  }).select('id').single()
+  requireSuccess(solferino.error, 'Create synthetic Solferino property')
+
+  const date = '2026-12-22'
+  const followingDate = '2026-12-23'
+  const mixedOrderNumbers = [4476, 4507, 4508, 4732, 4736, 4738]
+  const soloOrderNumber = 4737
+  const otherCollaboratorOrder = 4735
+  const cleaningOnlyOrder = 4740
+  const deliveryNote = 'Portare un set di asciugamani'
+  const otherDelivery = fixture.users.get('consegna').id
+  const { data: orders, error } = await client.from('service_orders').insert([
+    ...mixedOrderNumbers.map(order_number => ({
+      order_number, property_id: fixture.propertyId, cleaning_date: date, consegna_staff_id: joe,
+    })),
+    {
+      order_number: soloOrderNumber, property_id: solferino.data.id, cleaning_date: date,
+      delivery_workflow: 'solo_consegna', consegna_staff_id: joe, checkin_at: `${date}T17:15:00+01:00`,
+      cleaning_notes: deliveryNote, total_price: 10, extra_services_price: 0,
+    },
+    {
+      order_number: otherCollaboratorOrder, property_id: fixture.propertyId,
+      cleaning_date: date, consegna_staff_id: otherDelivery,
+    },
+    {
+      order_number: cleaningOnlyOrder, property_id: fixture.propertyId,
+      cleaning_date: followingDate, consegna_staff_id: otherDelivery,
+    },
+  ], { defaultToNull: false }).select('id, order_number')
+  requireSuccess(error, 'Create synthetic orders for the collaborator Planning')
+
+  const cleaningAssignments = orders
+    .filter(order => mixedOrderNumbers.includes(order.order_number) || order.order_number === cleaningOnlyOrder)
+    .map(order => ({ service_order_id: order.id, profile_id: joe }))
+  const assignedWithJoe = orders.find(order => order.order_number === mixedOrderNumbers[0])
+  const links = await client.from('service_order_cleaning_staff').insert([
+    ...cleaningAssignments,
+    { service_order_id: assignedWithJoe.id, profile_id: fixture.users.get('limpeza').id },
+  ])
+  requireSuccess(links.error, 'Assign synthetic Planning cleaning team')
+  return { date, followingDate, mixedOrderNumbers, soloOrderNumber, otherCollaboratorOrder, cleaningOnlyOrder, deliveryNote }
+}
+
 async function verifyConcurrentConsegna(localStatus, fixture) {
   const client = createClient(localStatus.apiUrl, localStatus.secretKey, {
     auth: { persistSession: false, autoRefreshToken: false },
@@ -873,7 +935,7 @@ async function smokeRole(role, user, today) {
   process.stdout.write(`[Sensitive smoke] ${role}: PASS\n`)
 }
 
-async function runCriticalE2E(fixture, localStatus, consegna) {
+async function runCriticalE2E(fixture, localStatus, consegna, collaboratorPlanning) {
   process.stdout.write('\n[Critical E2E] Run Playwright against the isolated application\n')
   const fixturePayload = {
     boundaryEndProperty: e2eMarkers.boundaryEndProperty,
@@ -896,6 +958,7 @@ async function runCriticalE2E(fixture, localStatus, consegna) {
     nextDay: fixture.nextDay,
     unassignedOrderId: fixture.unassignedOrderId,
     consegna,
+    collaboratorPlanning,
     users: Object.fromEntries(
       [...fixture.users].map(([role, user]) => [role, { email: user.email, password: user.password }]),
     ),
@@ -1054,7 +1117,8 @@ async function main() {
         '--workdir', workdir, 'db', 'query', '--local',
         'UPDATE private.service_order_consegna_settings SET enabled = true WHERE singleton',
       ])
-      await runCriticalE2E(fixture, localStatus, consegna)
+      const collaboratorPlanning = await createCollaboratorPlanningFixtures(localStatus, fixture)
+      await runCriticalE2E(fixture, localStatus, consegna, collaboratorPlanning)
       await verifyCriticalE2EEffects(localStatus, fixture)
       await verifyConcurrentConsegna(localStatus, fixture)
     }
